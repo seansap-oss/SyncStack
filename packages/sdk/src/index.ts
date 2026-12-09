@@ -1,0 +1,282 @@
+export interface QueryResponse<T = Record<string, unknown>> {
+  data: T[];
+  count?: number;
+  total?: number;
+}
+
+export class QueryBuilder<T = Record<string, unknown>> {
+  private filters: string[] = [];
+  private selectCols = '*';
+  private orderClause = '';
+  private limitVal?: number;
+  private offsetVal?: number;
+  private countMode?: 'exact';
+
+  constructor(
+    private readonly baseUrl: string,
+    private readonly apiKey: string,
+    private readonly getToken: () => string | undefined,
+    private readonly table: string
+  ) {}
+
+  select(columns = '*', opts?: { count?: 'exact' }) {
+    this.selectCols = columns;
+    if (opts?.count) this.countMode = opts.count;
+    return this;
+  }
+
+  eq(col: string, val: string | number | boolean) {
+    this.filters.push(`${encodeURIComponent(col)}=eq.${encodeURIComponent(String(val))}`);
+    return this;
+  }
+
+  neq(col: string, val: string | number | boolean) {
+    this.filters.push(`${encodeURIComponent(col)}=neq.${encodeURIComponent(String(val))}`);
+    return this;
+  }
+
+  gt(col: string, val: string | number) {
+    this.filters.push(`${encodeURIComponent(col)}=gt.${encodeURIComponent(String(val))}`);
+    return this;
+  }
+
+  gte(col: string, val: string | number) {
+    this.filters.push(`${encodeURIComponent(col)}=gte.${encodeURIComponent(String(val))}`);
+    return this;
+  }
+
+  lt(col: string, val: string | number) {
+    this.filters.push(`${encodeURIComponent(col)}=lt.${encodeURIComponent(String(val))}`);
+    return this;
+  }
+
+  lte(col: string, val: string | number) {
+    this.filters.push(`${encodeURIComponent(col)}=lte.${encodeURIComponent(String(val))}`);
+    return this;
+  }
+
+  ilike(col: string, pattern: string) {
+    this.filters.push(`${encodeURIComponent(col)}=ilike.${encodeURIComponent(pattern)}`);
+    return this;
+  }
+
+  in(col: string, values: Array<string | number>) {
+    this.filters.push(`${encodeURIComponent(col)}=in.(${values.map(String).join(',')})`);
+    return this;
+  }
+
+  order(col: string, ascending = true) {
+    this.orderClause = `${col}.${ascending ? 'asc' : 'desc'}`;
+    return this;
+  }
+
+  limit(n: number) {
+    this.limitVal = n;
+    return this;
+  }
+
+  offset(n: number) {
+    this.offsetVal = n;
+    return this;
+  }
+
+  private headers(): Record<string, string> {
+    const h: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-api-key': this.apiKey,
+    };
+    const token = this.getToken();
+    if (token) h.Authorization = `Bearer ${token}`;
+    return h;
+  }
+
+  private buildQueryString(): string {
+    const parts = [...this.filters];
+    if (this.selectCols !== '*') parts.push(`select=${encodeURIComponent(this.selectCols)}`);
+    if (this.orderClause) parts.push(`order=${encodeURIComponent(this.orderClause)}`);
+    if (this.limitVal !== undefined) parts.push(`limit=${this.limitVal}`);
+    if (this.offsetVal !== undefined) parts.push(`offset=${this.offsetVal}`);
+    if (this.countMode) parts.push(`count=${this.countMode}`);
+    return parts.length > 0 ? `?${parts.join('&')}` : '';
+  }
+
+  async execute(): Promise<QueryResponse<T>> {
+    const res = await fetch(`${this.baseUrl}/v1/rest/${this.table}${this.buildQueryString()}`, {
+      headers: this.headers(),
+    });
+    const json = (await res.json()) as QueryResponse<T> & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? `Query failed (${res.status})`);
+    return json;
+  }
+
+  async insert(rows: Partial<T> | Partial<T>[]): Promise<QueryResponse<T>> {
+    const res = await fetch(`${this.baseUrl}/v1/rest/${this.table}`, {
+      method: 'POST',
+      headers: this.headers(),
+      body: JSON.stringify(rows),
+    });
+    const json = (await res.json()) as QueryResponse<T> & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? `Insert failed (${res.status})`);
+    return json;
+  }
+
+  async upsert(rows: Partial<T> | Partial<T>[], onConflict: string): Promise<QueryResponse<T>> {
+    const res = await fetch(
+      `${this.baseUrl}/v1/rest/${this.table}?on_conflict=${encodeURIComponent(onConflict)}`,
+      {
+        method: 'POST',
+        headers: this.headers(),
+        body: JSON.stringify(rows),
+      }
+    );
+    const json = (await res.json()) as QueryResponse<T> & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? `Upsert failed (${res.status})`);
+    return json;
+  }
+
+  async update(values: Partial<T>): Promise<QueryResponse<T>> {
+    const res = await fetch(`${this.baseUrl}/v1/rest/${this.table}${this.buildQueryString()}`, {
+      method: 'PATCH',
+      headers: this.headers(),
+      body: JSON.stringify(values),
+    });
+    const json = (await res.json()) as QueryResponse<T> & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? `Update failed (${res.status})`);
+    return json;
+  }
+
+  async delete(): Promise<QueryResponse<T>> {
+    const res = await fetch(`${this.baseUrl}/v1/rest/${this.table}${this.buildQueryString()}`, {
+      method: 'DELETE',
+      headers: this.headers(),
+    });
+    const json = (await res.json()) as QueryResponse<T> & { error?: string };
+    if (!res.ok) throw new Error(json.error ?? `Delete failed (${res.status})`);
+    return json;
+  }
+}
+
+export class MySuperBaseClient {
+  private accessToken?: string;
+  private readonly cleanUrl: string;
+
+  constructor(url: string, private readonly apiKey: string) {
+    this.cleanUrl = url.replace(/\/$/, '');
+  }
+
+  setAccessToken(token: string | undefined) {
+    this.accessToken = token;
+  }
+
+  from<T = Record<string, unknown>>(table: string) {
+    return new QueryBuilder<T>(this.cleanUrl, this.apiKey, () => this.accessToken, table);
+  }
+
+  auth = {
+    signUp: async (payload: {
+      email: string;
+      password: string;
+      metadata?: Record<string, unknown>;
+    }) => {
+      const res = await fetch(`${this.cleanUrl}/v1/auth/signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as {
+        user?: unknown;
+        accessToken?: string;
+        refreshToken?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error ?? 'Signup failed');
+      if (json.accessToken) this.accessToken = json.accessToken;
+      return json;
+    },
+
+    signInWithPassword: async (payload: { email: string; password: string }) => {
+      const res = await fetch(`${this.cleanUrl}/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey },
+        body: JSON.stringify(payload),
+      });
+      const json = (await res.json()) as {
+        user?: unknown;
+        accessToken?: string;
+        refreshToken?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error ?? 'Login failed');
+      if (json.accessToken) this.accessToken = json.accessToken;
+      return json;
+    },
+
+    getUser: async () => {
+      const res = await fetch(`${this.cleanUrl}/v1/auth/me`, {
+        headers: {
+          'x-api-key': this.apiKey,
+          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+        },
+      });
+      const json = (await res.json()) as { user?: unknown; error?: string };
+      if (!res.ok) throw new Error(json.error ?? 'Failed to fetch user');
+      return json;
+    },
+  };
+
+  storage = {
+    from: (bucket: string) => ({
+      upload: async (path: string, contentBase64: string, mimeType = 'application/octet-stream') => {
+        const res = await fetch(`${this.cleanUrl}/v1/storage/buckets/${bucket}/upload`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey },
+          body: JSON.stringify({ path, contentBase64, mimeType }),
+        });
+        const json = (await res.json()) as { object?: unknown; error?: string };
+        if (!res.ok) throw new Error(json.error ?? 'Upload failed');
+        return json;
+      },
+      createSignedUrl: async (path: string, expiresInSeconds = 3600) => {
+        const res = await fetch(`${this.cleanUrl}/v1/storage/buckets/${bucket}/sign`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey },
+          body: JSON.stringify({ path, expiresInSeconds }),
+        });
+        const json = (await res.json()) as { signedUrl?: string; token?: string; error?: string };
+        if (!res.ok) throw new Error(json.error ?? 'Sign URL failed');
+        return json;
+      },
+    }),
+  };
+
+  channel(channelName: string) {
+    const wsUrl = this.cleanUrl.replace(/^http/, 'ws');
+    const ws = new WebSocket(
+      `${wsUrl}/v1/realtime?apiKey=${encodeURIComponent(this.apiKey)}&channel=${encodeURIComponent(
+        channelName
+      )}`
+    );
+    const listeners: Array<(msg: any) => void> = [];
+    ws.onmessage = (ev) => {
+      try {
+        const parsed = JSON.parse(String(ev.data));
+        listeners.forEach((fn) => fn(parsed));
+      } catch {
+        // Ignore non-JSON frames
+      }
+    };
+    return {
+      onMessage: (cb: (msg: any) => void) => {
+        listeners.push(cb);
+      },
+      send: (event: string, payload: unknown) => {
+        ws.send(JSON.stringify({ type: 'broadcast', channel: channelName, event, payload }));
+      },
+      close: () => ws.close(),
+    };
+  }
+}
+
+export function createClient(url: string, apiKey: string): MySuperBaseClient {
+  return new MySuperBaseClient(url, apiKey);
+}

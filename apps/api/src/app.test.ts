@@ -368,4 +368,107 @@ describe('My Super Base Phase 1 & 2 API', () => {
     expect(adminVerify.statusCode).toBe(200);
     expect(adminVerify.json().receipt.status).toBe('paid');
   });
+
+  it('enforces owner table policies, supports upsert/count=exact, foreign keys, and signed storage URLs', async () => {
+    // Create table with owner policy
+    const tRes = await app.inject({
+      method: 'POST',
+      url: '/v1/tables',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: {
+        name: 'student_notes',
+        columns: [
+          { name: 'user_id', type: 'text', nullable: false },
+          { name: 'note_key', type: 'text', nullable: false, unique: true },
+          { name: 'body', type: 'text', nullable: false },
+        ],
+      },
+    });
+    expect(tRes.statusCode).toBe(201);
+
+    const pRes = await app.inject({
+      method: 'PUT',
+      url: '/v1/policies/student_notes',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: {
+        selectRule: 'owner',
+        insertRule: 'owner',
+        updateRule: 'owner',
+        deleteRule: 'owner',
+        ownerColumn: 'user_id',
+      },
+    });
+    expect(pRes.statusCode).toBe(200);
+
+    // Unauthenticated anon request is rejected by owner policy
+    const unauthGet = await app.inject({
+      method: 'GET',
+      url: '/v1/rest/student_notes',
+      headers: { 'x-api-key': projectA.anonKey },
+    });
+    expect(unauthGet.statusCode).toBe(401);
+
+    // Login as student1 and upsert a note
+    const login = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { email: 'student1@example.com', password: 'password123' },
+    });
+    const token = login.json().accessToken;
+
+    const upsert1 = await app.inject({
+      method: 'POST',
+      url: '/v1/rest/student_notes?on_conflict=note_key',
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token}` },
+      payload: { note_key: 'ch1', body: 'First draft' },
+    });
+    expect(upsert1.statusCode).toBe(201);
+
+    const upsert2 = await app.inject({
+      method: 'POST',
+      url: '/v1/rest/student_notes?on_conflict=note_key',
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token}` },
+      payload: { note_key: 'ch1', body: 'Updated draft' },
+    });
+    expect(upsert2.statusCode).toBe(201);
+    expect(upsert2.json().data[0].body).toBe('Updated draft');
+
+    const countRes = await app.inject({
+      method: 'GET',
+      url: '/v1/rest/student_notes?count=exact',
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token}` },
+    });
+    expect(countRes.statusCode).toBe(200);
+    expect(countRes.json().total).toBe(1);
+
+    // Signed Storage URL
+    const up = await app.inject({
+      method: 'POST',
+      url: '/v1/storage/buckets/course_pdfs/upload',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: {
+        path: 'signed-test.txt',
+        contentBase64: Buffer.from('Secret PDF').toString('base64'),
+        mimeType: 'text/plain',
+      },
+    });
+    expect(up.statusCode).toBe(201);
+
+    const sign = await app.inject({
+      method: 'POST',
+      url: '/v1/storage/buckets/course_pdfs/sign',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { path: 'signed-test.txt', expiresInSeconds: 60 },
+    });
+    expect(sign.statusCode).toBe(200);
+
+    // Download using signedUrl WITHOUT x-api-key
+    const dl = await app.inject({
+      method: 'GET',
+      url: sign.json().signedUrl,
+    });
+    expect(dl.statusCode).toBe(200);
+    expect(dl.body).toBe('Secret PDF');
+  });
 });

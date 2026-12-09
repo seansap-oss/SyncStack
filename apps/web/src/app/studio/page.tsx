@@ -58,7 +58,9 @@ interface OrderInfo {
 }
 
 export default function StudioPage() {
-  const [adminSecret, setAdminSecret] = useState('dev-admin-secret-change-in-production');
+  const [adminSecret, setAdminSecret] = useState('');
+  const [unlocked, setUnlocked] = useState(false);
+  const [unlockError, setUnlockError] = useState('');
   const [activeTab, setActiveTab] = useState<Tab>('store');
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -163,9 +165,31 @@ export default function StudioPage() {
   }
 
   useEffect(() => {
-    loadProjects();
-    loadStoreAdmin();
+    const saved = window.sessionStorage.getItem('msb_admin_secret');
+    if (saved) {
+      setAdminSecret(saved);
+      setUnlocked(true);
+    }
   }, []);
+
+  useEffect(() => {
+    if (unlocked && adminSecret) {
+      loadProjects();
+      loadStoreAdmin();
+    }
+  }, [unlocked]);
+
+  async function handleUnlock(e: React.FormEvent) {
+    e.preventDefault();
+    setUnlockError('');
+    try {
+      await apiFetch('/v1/admin/settings', { adminSecret });
+      window.sessionStorage.setItem('msb_admin_secret', adminSecret);
+      setUnlocked(true);
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : 'Invalid admin password');
+    }
+  }
 
   async function loadProjectDetails(proj: Project) {
     try {
@@ -419,6 +443,51 @@ export default function StudioPage() {
       }
     };
     reader.readAsDataURL(file);
+  }
+
+  if (!unlocked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#080a12] p-6 text-zinc-100">
+        <form
+          onSubmit={handleUnlock}
+          className="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#0d1221] p-7 shadow-2xl"
+        >
+          <div className="flex items-center gap-2.5">
+            <Database className="h-6 w-6 text-cyan-400" />
+            <h1 className="text-xl font-extrabold text-white">Admin &amp; Studio Login</h1>
+          </div>
+          <p className="text-xs text-zinc-400">
+            Enter your Admin Secret / Password (<code className="text-cyan-300">ADMIN_SECRET</code>)
+            to manage website text, menus, pricing, UPI/PayID payments, and backend projects.
+          </p>
+          <input
+            required
+            type="password"
+            placeholder="Enter Admin Password"
+            value={adminSecret}
+            onChange={(e) => setAdminSecret(e.target.value)}
+            className="w-full rounded-xl border border-white/15 bg-[#080a12] px-4 py-2.5 text-sm text-white outline-none focus:border-cyan-400"
+          />
+          {unlockError && (
+            <div className="rounded-lg bg-rose-500/15 p-2.5 text-xs text-rose-300">
+              {unlockError}
+            </div>
+          )}
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-gradient-to-r from-violet-500 to-cyan-500 py-2.5 text-sm font-bold text-white"
+          >
+            Unlock Admin &amp; Studio
+          </button>
+          <Link
+            href="/"
+            className="block text-center text-xs text-zinc-400 hover:text-white"
+          >
+            &larr; Back to Storefront
+          </Link>
+        </form>
+      </div>
+    );
   }
 
   return (

@@ -31,6 +31,13 @@ const columnSchema = z.object({
   ]),
   nullable: z.boolean().optional().default(true),
   unique: z.boolean().optional().default(false),
+  references: z
+    .object({
+      table: z.string().min(1).max(63),
+      column: z.string().min(1).max(63).optional().default('id'),
+      onDelete: z.enum(['CASCADE', 'SET NULL', 'RESTRICT']).optional().default('CASCADE'),
+    })
+    .optional(),
 });
 
 const createTableSchema = z.object({
@@ -73,7 +80,13 @@ export function registerTableRoutes(
           const pgType = COLUMN_TYPE_MAP[col.type];
           const nullSql = col.nullable ? '' : ' NOT NULL';
           const uniqueSql = col.unique ? ' UNIQUE' : '';
-          colDefs.push(`${colIdent} ${pgType}${nullSql}${uniqueSql}`);
+          let refSql = '';
+          if (col.references) {
+            const refTableIdent = quoteIdent(col.references.table, 'referenced table');
+            const refColIdent = quoteIdent(col.references.column, 'referenced column');
+            refSql = ` REFERENCES ${schemaIdent}.${refTableIdent}(${refColIdent}) ON DELETE ${col.references.onDelete}`;
+          }
+          colDefs.push(`${colIdent} ${pgType}${nullSql}${uniqueSql}${refSql}`);
         }
       } catch (err: any) {
         return reply.code(400).send({ error: err.message });

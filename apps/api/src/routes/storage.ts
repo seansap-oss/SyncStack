@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, normalize, resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -190,22 +190,84 @@ export function registerStorageRoutes(
     }
   );
 
-  app.get(
-    '/v1/storage/buckets/:bucket/files/*',
+  app.post(
+    '/v1/storage/buckets/:bucket/sign',
     { preHandler: middleware.requireProjectKey },
     async (request, reply) => {
+      const { bucket } = request.params as { bucket: string };
+      const body = (request.body ?? {}) as { path?: string; expiresInSeconds?: number };
+      if (!body.path) {
+        return reply.code(400).send({ error: 'path is required' });
+      }
+      let safePath: string;
+      try {
+        safePath = sanitizeObjectPath(body.path);
+      } catch (err: any) {
+        return reply.code(400).send({ error: err.message });
+      }
+      const ttl = Math.min(Math.max(Number(body.expiresInSeconds ?? 3600), 10), 86400 * 7);
+      const exp = Math.floor(Date.now() / 1000) + ttl;
+      const payload = `${request.project!.id}:${bucket}:${safePath}:${exp}`;
+      const sig = createHmac('sha256', config.jwtSecret).update(payload).digest('base64url');
+      const token = `${request.project!.id}.${exp}.${sig}`;
+      return reply.send({
+        token,
+        expiresAt: new Date(exp * 1000).toISOString(),
+        signedUrl: `/v1/storage/buckets/${bucket}/files/${safePath}?token=${encodeURIComponent(token)}`,
+      });
+    }
+  );
+
+  app.get(
+    '/v1/storage/buckets/:bucket/files/*',
+    async (request, reply) => {
       const params = request.params as { bucket: string; '*': string };
-      const projectId = request.project!.id;
+      const query = (request.query ?? {}) as { token?: string };
 
       let safePath: string;
-      let diskPath: string;
       try {
         safePath = sanitizeObjectPath(params['*']);
-        diskPath = resolveDiskPath(projectId, params.bucket, safePath);
       } catch (err: any) {
         return reply.code(400).send({ error: err.message });
       }
 
+      let projectId: string | undefined;
+
+      if (query.token) {
+        const parts = query.token.split('.');
+        if (parts.length === 3) {
+          const [pid, expStr, sig] = parts;
+          const exp = Number(expStr);
+          if (exp > Math.floor(Date.now() / 1000)) {
+            const expected = createHmac('sha256', config.jwtSecret)
+              .update(`${pid}:${params.bucket}:${safePath}:${exp}`)
+              .digest('base64url');
+            const a = Buffer.from(sig);
+            const b = Buffer.from(expected);
+            if (a.length === b.length && timingSafeEqual(a, b)) {
+              projectId = pid;
+            }
+          }
+        }
+        if (!projectId) {
+          return reply.code(401).send({ error: 'Invalid or expired signed URL token' });
+        }
+      } else if (request.headers['x-api-key'] || request.headers['apikey'] || request.headers.authorization) {
+        await middleware.requireProjectKey(request, reply);
+        if (reply.sent) return;
+        projectId = request.project!.id;
+      } else {
+        const pubBucket = await db.query<{ project_id: string }>(
+          `SELECT project_id FROM _msb_buckets WHERE name = $1 AND is_public = TRUE LIMIT 1`,
+          [params.bucket]
+        );
+        if (!pubBucket.rows[0]) {
+          return reply.code(401).send({ error: 'Missing project API key or signed token' });
+        }
+        projectId = pubBucket.rows[0].project_id;
+      }
+
+      const diskPath = resolveDiskPath(projectId, params.bucket, safePath);
       const objRes = await db.query<{ mime_type: string }>(
         `SELECT mime_type FROM _msb_objects
          WHERE project_id = $1 AND bucket_name = $2 AND object_path = $3 LIMIT 1`,
