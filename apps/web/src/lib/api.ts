@@ -22,6 +22,10 @@ export interface StoreSettings {
   googleOAuthEnabled?: boolean;
   googleClientId?: string;
   hasGoogleSecret?: boolean;
+  stripeEnabled?: boolean;
+  hasStripeKey?: boolean;
+  hasStripeWebhook?: boolean;
+  stripeProPriceId?: string;
 }
 
 export interface Product {

@@ -759,5 +759,24 @@ describe('My Super Base Phase 1 & 2 API', () => {
     });
     expect(myOrdersRes.statusCode).toBe(200);
     expect(Array.isArray(myOrdersRes.json().orders)).toBe(true);
+
+    // Stripe webhook upgrades developer planTier
+    const devId = devSignup.json().developer.id;
+    const webhookRes = await app.inject({
+      method: 'POST',
+      url: '/v1/billing/stripe-webhook',
+      payload: {
+        type: 'checkout.session.completed',
+        data: { object: { metadata: { developerId: devId, planTier: 'custom' } } },
+      },
+    });
+    expect(webhookRes.statusCode).toBe(200);
+
+    const meAfter = await app.inject({
+      method: 'GET',
+      url: '/v1/dev/me',
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    expect(meAfter.json().developer.planTier).toBe('custom');
   });
 });

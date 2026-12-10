@@ -1,16 +1,18 @@
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import type { AppConfig } from '../config.js';
+import type { DbClient } from '../db/client.js';
 
 export interface StorageDriver {
-  readonly kind: 's3' | 'local';
+  readonly kind: 's3' | 'pg' | 'local';
   putObject(projectId: string, bucket: string, path: string, body: Buffer, mimeType: string): Promise<void>;
   getObject(projectId: string, bucket: string, path: string): Promise<Buffer>;
   deleteObject(projectId: string, bucket: string, path: string): Promise<void>;
 }
 
-export function createStorageDriver(config: AppConfig): StorageDriver {
+export function createStorageDriver(config: AppConfig, db?: DbClient): StorageDriver {
   if (config.s3Bucket && config.s3AccessKeyId && config.s3SecretAccessKey) {
     const bucketName = config.s3Bucket;
     const s3 = new S3Client({
@@ -54,6 +56,38 @@ export function createStorageDriver(config: AppConfig): StorageDriver {
             Bucket: bucketName,
             Key: objectKey(projectId, bucket, path),
           })
+        );
+      },
+    };
+  }
+
+  // Permanent PostgreSQL BYTEA storage when running on Postgres (e.g. Neon on Vercel) without S3
+  if (config.databaseUrl && db) {
+    return {
+      kind: 'pg',
+      async putObject(projectId, bucket, path, body) {
+        await db.query(
+          `INSERT INTO _msb_storage_blobs (id, project_id, bucket_name, object_path, data)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (project_id, bucket_name, object_path)
+           DO UPDATE SET data = EXCLUDED.data`,
+          [randomUUID(), projectId, bucket, path, body]
+        );
+      },
+      async getObject(projectId, bucket, path) {
+        const res = await db.query<{ data: Buffer }>(
+          `SELECT data FROM _msb_storage_blobs
+           WHERE project_id = $1 AND bucket_name = $2 AND object_path = $3 LIMIT 1`,
+          [projectId, bucket, path]
+        );
+        if (!res.rows[0]) throw new Error('Blob not found');
+        return Buffer.from(res.rows[0].data);
+      },
+      async deleteObject(projectId, bucket, path) {
+        await db.query(
+          `DELETE FROM _msb_storage_blobs
+           WHERE project_id = $1 AND bucket_name = $2 AND object_path = $3`,
+          [projectId, bucket, path]
         );
       },
     };

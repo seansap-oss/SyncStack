@@ -174,6 +174,16 @@ CREATE TABLE IF NOT EXISTS _msb_developers (
   plan_tier TEXT NOT NULL DEFAULT 'free',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS _msb_storage_blobs (
+  id UUID PRIMARY KEY,
+  project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  bucket_name TEXT NOT NULL,
+  object_path TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, bucket_name, object_path)
+);
 `;
 
 const ALTER_UPGRADE_SQL = `
@@ -187,6 +197,9 @@ ALTER TABLE _msb_users ADD COLUMN IF NOT EXISTS active_session_id TEXT NOT NULL 
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS google_client_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS google_client_secret TEXT NOT NULL DEFAULT '';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS footer_text TEXT NOT NULL DEFAULT 'All rights reserved.';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS stripe_secret_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS stripe_webhook_secret TEXT NOT NULL DEFAULT '';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS stripe_pro_price_id TEXT NOT NULL DEFAULT '';
 
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_title TEXT NOT NULL DEFAULT 'All-in-One Cloud, Hosting, Software & Digital Growth';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_subtitle TEXT NOT NULL DEFAULT 'Register domains, launch NVMe hosting, configure DNS, build custom web & ERP software, and grow with SEO & digital marketing.';

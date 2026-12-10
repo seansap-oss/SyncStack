@@ -117,6 +117,10 @@ export default function StudioPage() {
   const [googleClientId, setGoogleClientId] = useState('');
   const [googleClientSecret, setGoogleClientSecret] = useState('');
   const [hasGoogleSecret, setHasGoogleSecret] = useState(false);
+  const [stripeSecretKey, setStripeSecretKey] = useState('');
+  const [stripeWebhookSecret, setStripeWebhookSecret] = useState('');
+  const [stripeProPriceId, setStripeProPriceId] = useState('');
+  const [hasStripeKey, setHasStripeKey] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<OrderInfo[]>([]);
@@ -202,6 +206,8 @@ export default function StudioPage() {
       if (s.footerText) setFooterText(s.footerText);
       if (s.googleClientId) setGoogleClientId(s.googleClientId);
       setHasGoogleSecret(Boolean(s.hasGoogleSecret));
+      setHasStripeKey(Boolean(s.hasStripeKey));
+      if (s.stripeProPriceId) setStripeProPriceId(s.stripeProPriceId);
       setProducts(pRes.products);
       setOrders(oRes.orders);
     } catch (err) {
@@ -300,9 +306,14 @@ export default function StudioPage() {
           footerText,
           googleClientId: googleClientId.trim() || undefined,
           googleClientSecret: googleClientSecret.trim() || undefined,
+          stripeSecretKey: stripeSecretKey.trim() || undefined,
+          stripeWebhookSecret: stripeWebhookSecret.trim() || undefined,
+          stripeProPriceId: stripeProPriceId.trim() || undefined,
         }),
       });
       setGoogleClientSecret('');
+      setStripeSecretKey('');
+      setStripeWebhookSecret('');
       await loadStoreAdmin();
       flash('Saved website text, menus, UPI, PayID, Footer & Google OAuth settings');
     } catch (err) {
@@ -924,6 +935,40 @@ export default function StudioPage() {
                     placeholder="GOCSPX-..."
                     value={googleClientSecret}
                     onChange={(e) => setGoogleClientSecret(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+
+                {/* Stripe $16/mo SaaS Billing */}
+                <div>
+                  <label className="text-xs text-zinc-400">
+                    Stripe Secret Key (for $16/mo Pro SaaS){' '}
+                    {hasStripeKey ? '(Configured)' : ''}
+                  </label>
+                  <input
+                    type="password"
+                    placeholder="sk_live_... or sk_test_..."
+                    value={stripeSecretKey}
+                    onChange={(e) => setStripeSecretKey(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-400">Stripe Pro Price ID (optional)</label>
+                  <input
+                    placeholder="price_... (defaults to $16/mo)"
+                    value={stripeProPriceId}
+                    onChange={(e) => setStripeProPriceId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs text-zinc-400">Stripe Webhook Signing Secret</label>
+                  <input
+                    type="password"
+                    placeholder="whsec_..."
+                    value={stripeWebhookSecret}
+                    onChange={(e) => setStripeWebhookSecret(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
                   />
                 </div>

@@ -1,6 +1,7 @@
 {
-  "name": "@mysuperbase/js",
+  "name": "@stackwire/js",
   "version": "0.1.0",
+  "description": "Official Stackwire Cloud SDK — PostgreSQL REST, Auth, Storage, Realtime, Edge Functions & WebRTC Calls.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

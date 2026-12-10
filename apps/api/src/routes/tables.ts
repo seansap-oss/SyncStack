@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { DbClient } from '../db/client.js';
 import { projectSchemaName, quoteIdent } from '../utils/identifiers.js';
+import { checkTableQuota } from '../utils/quotas.js';
 
 const COLUMN_TYPE_MAP = {
   text: 'TEXT',
@@ -60,6 +61,10 @@ export function registerTableRoutes(
       }
 
       const projectId = request.project!.id;
+      const quotaErr = await checkTableQuota(db, projectId, request.project!.plan_tier);
+      if (quotaErr) {
+        return reply.code(402).send({ error: quotaErr });
+      }
       const schemaIdent = quoteIdent(projectSchemaName(projectId), 'schema');
 
       let tableIdent: string;
@@ -170,6 +175,10 @@ export function registerTableRoutes(
       }
 
       const projectId = request.project!.id;
+      const quotaErr = await checkTableQuota(db, projectId, request.project!.plan_tier);
+      if (quotaErr) {
+        return reply.code(402).send({ error: quotaErr });
+      }
       const schemaIdent = quoteIdent(projectSchemaName(projectId), 'schema');
 
       const existing = await db.query(

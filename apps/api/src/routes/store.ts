@@ -22,6 +22,9 @@ interface SettingsRow {
   google_client_id: string;
   google_client_secret: string;
   footer_text: string;
+  stripe_secret_key: string;
+  stripe_webhook_secret: string;
+  stripe_pro_price_id: string;
 }
 
 interface ProductRow {
@@ -81,6 +84,9 @@ const updateSettingsSchema = z.object({
   googleClientId: z.string().max(250).optional(),
   googleClientSecret: z.string().max(250).optional(),
   footerText: z.string().max(200).optional(),
+  stripeSecretKey: z.string().max(250).optional(),
+  stripeWebhookSecret: z.string().max(250).optional(),
+  stripeProPriceId: z.string().max(150).optional(),
 });
 
 const productCreateSchema = z.object({
@@ -151,6 +157,7 @@ function formatSettings(s: SettingsRow, includeAiConfig = false) {
     payidType: s.payid_type,
     footerText: s.footer_text || 'All rights reserved.',
     googleOAuthEnabled: Boolean(process.env.GOOGLE_CLIENT_ID || s.google_client_id),
+    stripeEnabled: Boolean(process.env.STRIPE_SECRET_KEY || s.stripe_secret_key),
     ...(includeAiConfig
       ? {
           aiProvider: s.ai_provider || 'gemini',
@@ -158,6 +165,9 @@ function formatSettings(s: SettingsRow, includeAiConfig = false) {
           hasAiKey: Boolean(s.ai_api_key),
           googleClientId: s.google_client_id || '',
           hasGoogleSecret: Boolean(s.google_client_secret),
+          hasStripeKey: Boolean(s.stripe_secret_key),
+          hasStripeWebhook: Boolean(s.stripe_webhook_secret),
+          stripeProPriceId: s.stripe_pro_price_id || '',
         }
       : {}),
   };
@@ -411,6 +421,9 @@ export function registerStoreRoutes(
            google_client_id = $15,
            google_client_secret = $16,
            footer_text = $17,
+           stripe_secret_key = $18,
+           stripe_webhook_secret = $19,
+           stripe_pro_price_id = $20,
            updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
@@ -434,6 +447,13 @@ export function registerStoreRoutes(
           ? d.googleClientSecret.trim()
           : current.google_client_secret,
         d.footerText ?? current.footer_text,
+        d.stripeSecretKey && d.stripeSecretKey.trim() !== ''
+          ? d.stripeSecretKey.trim()
+          : current.stripe_secret_key,
+        d.stripeWebhookSecret && d.stripeWebhookSecret.trim() !== ''
+          ? d.stripeWebhookSecret.trim()
+          : current.stripe_webhook_secret,
+        d.stripeProPriceId ?? current.stripe_pro_price_id,
       ]
     );
     return reply.send({ settings: formatSettings(res.rows[0], true) });

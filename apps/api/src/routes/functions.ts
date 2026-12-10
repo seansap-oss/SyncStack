@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { DbClient } from '../db/client.js';
 import { assertValidIdentifier, projectSchemaName, quoteIdent } from '../utils/identifiers.js';
+import { checkFunctionQuota } from '../utils/quotas.js';
 
 const deployFunctionSchema = z.object({
   slug: z.string().min(2).max(63).regex(/^[a-z0-9-]+$/),
@@ -29,6 +30,14 @@ export function registerFunctionRoutes(
         return reply.code(400).send({ error: 'Validation failed', details: parsed.error.flatten() });
       }
 
+      const quotaErr = await checkFunctionQuota(
+        db,
+        request.project!.id,
+        request.project!.plan_tier
+      );
+      if (quotaErr) {
+        return reply.code(402).send({ error: quotaErr });
+      }
       const id = randomUUID();
       const d = parsed.data;
       const res = await db.query(

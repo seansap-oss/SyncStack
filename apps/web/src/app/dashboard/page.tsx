@@ -221,6 +221,20 @@ export default function DeveloperDashboardPage() {
   }
 
   async function handleUpgrade(planTier: 'free' | 'pro' | 'custom') {
+    if (planTier !== 'free') {
+      try {
+        const stripe = await devFetch<{ url?: string }>('/v1/billing/stripe-checkout', {
+          method: 'POST',
+          body: JSON.stringify({ planTier }),
+        });
+        if (stripe.url) {
+          window.location.href = stripe.url;
+          return;
+        }
+      } catch {
+        // Fallback to direct tier activation when Stripe is not configured yet
+      }
+    }
     await devFetch('/v1/dev/upgrade', {
       method: 'POST',
       body: JSON.stringify({ planTier }),
@@ -621,20 +635,25 @@ export default function DeveloperDashboardPage() {
               {tab === 'docs' && activeProj && (
                 <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5 space-y-4">
                   <h3 className="text-sm font-bold text-white">
-                    JavaScript / TypeScript SDK Quickstart (@mysuperbase/js)
+                    JavaScript / TypeScript SDK Quickstart (@stackwire/js)
                   </h3>
                   <pre className="overflow-auto rounded-lg bg-[#090c10] p-4 font-mono text-xs text-emerald-300">
-{`import { createClient } from '@mysuperbase/js';
+{`import { createClient } from '@stackwire/js';
 
 const db = createClient('${API_BASE}', '${activeProj.anonKey}');
 
-// 1. Query with nested joins
+// 1. Query with nested relational joins
 const { data } = await db.from('courses').select('*').include('lessons').execute();
 
-// 2. Auth (Email/Password or Google ID Token)
+// 2. Reactive live sync (WebSocket + HTTP fallback)
+const unsub = db.from('messages').order('created_at', false).subscribe((rows) => {
+  console.log('Live rows:', rows);
+});
+
+// 3. Auth (Email/Password or Google OAuth)
 await db.auth.signInWithPassword({ email: 'student@example.com', password: 'secret' });
 
-// 3. Realtime Chat & WebRTC Calls
+// 4. Realtime Chat & WebRTC Calls
 await db.realtime.publish('batch-2026', 'chat', { text: 'Hello!' });`}
                   </pre>
                 </div>

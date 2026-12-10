@@ -6,6 +6,7 @@ import type { AppConfig } from '../config.js';
 import type { DbClient } from '../db/client.js';
 import { createStorageDriver } from '../storage/driver.js';
 import { assertValidIdentifier } from '../utils/identifiers.js';
+import { checkStorageQuota } from '../utils/quotas.js';
 
 const createBucketSchema = z.object({
   name: z.string().min(1).max(63),
@@ -36,7 +37,7 @@ export function registerStorageRoutes(
     requireServiceKey: (req: any, rep: any) => Promise<unknown>;
   }
 ) {
-  const driver = createStorageDriver(config);
+  const driver = createStorageDriver(config, db);
 
   app.post(
     '/v1/storage/buckets',
@@ -129,6 +130,15 @@ export function registerStorageRoutes(
       }
 
       const buffer = Buffer.from(parsed.data.contentBase64, 'base64');
+      const quotaErr = await checkStorageQuota(
+        db,
+        projectId,
+        buffer.length,
+        request.project!.plan_tier
+      );
+      if (quotaErr) {
+        return reply.code(402).send({ error: quotaErr });
+      }
       await driver.putObject(projectId, bucket, safePath, buffer, parsed.data.mimeType);
 
       const id = randomUUID();

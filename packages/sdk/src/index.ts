@@ -163,9 +163,57 @@ export class QueryBuilder<T = Record<string, unknown>> {
     if (!res.ok) throw new Error(json.error ?? `Delete failed (${res.status})`);
     return json;
   }
+
+  /**
+   * Reactive live sync (Convex-style): emits initial rows, listens for WebSocket
+   * db_change events, and falls back to HTTP polling on serverless hosts.
+   */
+  subscribe(onData: (rows: T[]) => void, pollIntervalMs = 5000): () => void {
+    let closed = false;
+    const refresh = () => {
+      if (closed) return;
+      this.execute()
+        .then((r) => {
+          if (!closed) onData(r.data);
+        })
+        .catch(() => {});
+    };
+
+    refresh();
+
+    let ws: WebSocket | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+
+    if (typeof WebSocket !== 'undefined') {
+      try {
+        const wsUrl = this.baseUrl.replace(/^http/, 'ws');
+        ws = new WebSocket(
+          `${wsUrl}/v1/realtime?apiKey=${encodeURIComponent(this.apiKey)}&channel=${encodeURIComponent(
+            `table:${this.table}`
+          )}`
+        );
+        ws.onmessage = () => refresh();
+        ws.onerror = () => {
+          if (!pollTimer && !closed) {
+            pollTimer = setInterval(refresh, pollIntervalMs);
+          }
+        };
+      } catch {
+        pollTimer = setInterval(refresh, pollIntervalMs);
+      }
+    } else {
+      pollTimer = setInterval(refresh, pollIntervalMs);
+    }
+
+    return () => {
+      closed = true;
+      if (ws) ws.close();
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }
 }
 
-export class MySuperBaseClient {
+export class StackwireClient {
   private accessToken?: string;
   private readonly cleanUrl: string;
 
@@ -358,8 +406,8 @@ export class MySuperBaseClient {
   }
 }
 
-export function createClient(url: string, apiKey: string): MySuperBaseClient {
-  return new MySuperBaseClient(url, apiKey);
+export function createClient(url: string, apiKey: string): StackwireClient {
+  return new StackwireClient(url, apiKey);
 }
 
-export { MySuperBaseClient as SupabaseClient };
+export { StackwireClient as MySuperBaseClient, StackwireClient as SupabaseClient };
