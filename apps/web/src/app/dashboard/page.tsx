@@ -238,9 +238,9 @@ export default function DeveloperDashboardPage() {
               <Database className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-white">My Super Base Cloud</h1>
+              <h1 className="text-lg font-bold text-white">Stackwire Cloud</h1>
               <p className="text-xs text-zinc-400">
-                Free Forever (\$0) or Pro (\$16/mo &mdash; \$4 cheaper than Supabase)
+                Free Forever ($0) or Pro ($16/mo &mdash; $9 cheaper than Supabase/Appwrite/Convex)
               </p>
             </div>
           </div>

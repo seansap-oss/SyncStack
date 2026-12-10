@@ -103,7 +103,7 @@ export default function StudioPage() {
   const [newBucketName, setNewBucketName] = useState('');
 
   // Storefront Text, Menus, UPI & PayID Settings
-  const [brandName, setBrandName] = useState('NexaCloud IT');
+  const [brandName, setBrandName] = useState('Stackwire');
   const [heroTitle, setHeroTitle] = useState('');
   const [heroSubtitle, setHeroSubtitle] = useState('');
   const [tagline, setTagline] = useState('');

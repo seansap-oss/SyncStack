@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'NexaCloud IT — All-in-One Cloud, Hosting, Domains, Software & SEO',
+  title: 'Stackwire — All-in-One Cloud Backend, Hosting, Domains & Software',
   description:
-    'All-in-One Cloud & IT Solutions Provider: Domains, NVMe Hosting, DNS, Web Design, Custom Software/ERP, SEO & Digital Marketing.',
+    'Stackwire Cloud: Never-pausing Postgres BaaS, Auth, Storage, AI Copilot, plus Domains, NVMe Hosting, DNS, Web Design & ERP.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

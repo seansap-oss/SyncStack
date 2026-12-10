@@ -88,12 +88,12 @@ export default function StorefrontPage() {
     }
   }
   const [settings, setSettings] = useState<StoreSettings>({
-    brandName: 'NexaCloud IT',
+    brandName: 'Stackwire',
     heroTitle: 'All-in-One Cloud, Hosting, Software & Digital Growth',
     heroSubtitle:
       'Register domains, launch NVMe hosting, configure DNS, build custom web & ERP software, and grow with SEO & digital marketing.',
     tagline: 'All-in-One Cloud & IT Solutions Provider',
-    supportEmail: 'support@nexacloud.local',
+    supportEmail: 'support@stackwire.cloud',
     currency: 'AUD',
     menuItems: [
       'Domains',
@@ -103,9 +103,9 @@ export default function StorefrontPage() {
       'Software & ERP',
       'SEO & Marketing',
     ],
-    upiId: 'nexacloud@upi',
+    upiId: 'stackwire@upi',
     upiQrImage: '',
-    payidValue: 'pay@nexacloud.com.au',
+    payidValue: 'pay@stackwire.com.au',
     payidType: 'Email',
   });
 
@@ -607,7 +607,7 @@ export default function StorefrontPage() {
         <div className="mx-auto max-w-7xl px-6">
           <div className="text-center">
             <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
-              My Super Base Cloud SaaS
+              Stackwire Cloud SaaS
             </span>
             <h2 className="mt-3 text-3xl font-extrabold text-white">
               Same Developer Experience &mdash; $4 Cheaper on Pro
