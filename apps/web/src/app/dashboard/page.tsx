@@ -64,6 +64,7 @@ export default function DeveloperDashboardPage() {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [authError, setAuthError] = useState('');
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
 
   const [tab, setTab] = useState<DashTab>('overview');
   const [projects, setProjects] = useState<DevProject[]>([]);
@@ -114,8 +115,22 @@ export default function DeveloperDashboardPage() {
       window.history.replaceState({}, '', '/dashboard');
       return;
     }
+    const errParam = params.get('authError');
+    if (errParam) {
+      setAuthError(errParam);
+      window.history.replaceState({}, '', '/dashboard');
+    }
     const saved = window.localStorage.getItem('msb_dev_token');
     if (saved) setToken(saved);
+
+    fetch(`${API_BASE}/v1/store/settings`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.googleOAuthEnabled === 'boolean') {
+          setGoogleOAuthEnabled(data.googleOAuthEnabled);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   async function devFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
@@ -315,20 +330,28 @@ export default function DeveloperDashboardPage() {
             </button>
           </form>
 
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-zinc-800" />
-            <span className="mx-3 text-[11px] text-zinc-500">OR</span>
-            <div className="flex-grow border-t border-zinc-800" />
-          </div>
+          {googleOAuthEnabled ? (
+            <>
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-zinc-800" />
+                <span className="mx-3 text-[11px] text-zinc-500">OR</span>
+                <div className="flex-grow border-t border-zinc-800" />
+              </div>
 
-          <a
-            href={`${API_BASE}/v1/dev/google?redirectTo=${encodeURIComponent(
-              typeof window !== 'undefined' ? `${window.location.origin}/dashboard` : ''
-            )}`}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
-          >
-            <span>Continue with Google</span>
-          </a>
+              <a
+                href={`${API_BASE}/v1/dev/google?redirectTo=${encodeURIComponent(
+                  typeof window !== 'undefined' ? `${window.location.origin}/dashboard` : ''
+                )}`}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
+              >
+                <span>Continue with Google</span>
+              </a>
+            </>
+          ) : (
+            <p className="text-center text-[11px] text-zinc-500">
+              Use email &amp; password above (or configure Google OAuth in Admin).
+            </p>
+          )}
 
           <Link href="/" className="block text-center text-xs text-zinc-400 hover:text-white">
             &larr; Back to Storefront

@@ -311,6 +311,11 @@ export function registerDeveloperRoutes(
     );
     const clientId = process.env.GOOGLE_CLIENT_ID || sRes.rows[0]?.google_client_id || '';
     if (!clientId) {
+      if (redirectTo) {
+        const errUrl = new URL(redirectTo);
+        errUrl.searchParams.set('authError', 'Google Sign-In is not configured yet. Please sign in with Email & Password or configure Google OAuth in Admin Settings.');
+        return reply.redirect(errUrl.toString());
+      }
       return reply.code(400).send({
         error: 'Google OAuth Client ID is not configured yet. Add it in Admin Settings.',
       });
