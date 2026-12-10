@@ -726,7 +726,26 @@ describe('My Super Base Phase 1 & 2 API', () => {
       payload: { planTier: 'pro' },
     });
     expect(upg.statusCode).toBe(200);
-    expect(upg.json().limits.priceMonthlyUsd).toBe(16);
+    expect(upg.json().limits.priceMonthlyUsd).toBe(19);
+
+    // /llms.txt + Developer-scoped MCP via serviceKey
+    const llms = await app.inject({ method: 'GET', url: '/llms.txt' });
+    expect(llms.statusCode).toBe(200);
+    expect(llms.body).toContain('@stackwire/js');
+
+    const scopedMcp = await app.inject({
+      method: 'POST',
+      url: '/v1/mcp',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: {
+        jsonrpc: '2.0',
+        id: 99,
+        method: 'tools/call',
+        params: { name: 'list_tables', arguments: {} },
+      },
+    });
+    expect(scopedMcp.statusCode).toBe(200);
+    expect(scopedMcp.json().result.content[0].text).toContain('courses');
 
     const emailReply = await app.inject({
       method: 'POST',

@@ -48,7 +48,7 @@ export function registerBillingRoutes(
     const { planTier = 'pro', successUrl = 'https://web-topaz-one-56paatjo65.vercel.app/dashboard?upgraded=1', cancelUrl = 'https://web-topaz-one-56paatjo65.vercel.app/dashboard' } =
       (request.body ?? {}) as { planTier?: 'pro' | 'custom'; successUrl?: string; cancelUrl?: string };
 
-    const unitAmountCents = planTier === 'custom' ? 4900 : 1600; // $16/mo Pro or $49/mo Custom
+    const unitAmountCents = planTier === 'custom' ? 4900 : 1900; // $19/mo Pro or $49/mo Custom
     const params = new URLSearchParams({
       mode: 'subscription',
       success_url: successUrl,

@@ -34,13 +34,17 @@ const createProjectSchema = z.object({
 const PLAN_LIMITS = {
   free: {
     priceMonthlyUsd: 0,
+    maxProjects: 3,
+    inactivityPauseDays: 14,
     maxDbMb: 500,
     maxStorageMb: 1024,
     maxMau: 50000,
-    neverPauses: true,
+    neverPauses: false,
   },
   pro: {
-    priceMonthlyUsd: 16,
+    priceMonthlyUsd: 19,
+    maxProjects: 100,
+    inactivityPauseDays: 0,
     maxDbMb: 8192,
     maxStorageMb: 102400,
     maxMau: 100000,
@@ -48,6 +52,8 @@ const PLAN_LIMITS = {
   },
   custom: {
     priceMonthlyUsd: 49,
+    maxProjects: 1000,
+    inactivityPauseDays: 0,
     maxDbMb: 102400,
     maxStorageMb: 1024000,
     maxMau: 1000000,
@@ -189,6 +195,17 @@ export function registerDeveloperRoutes(
       return reply.code(400).send({ error: 'Validation failed' });
     }
 
+    const limit = PLAN_LIMITS[dev.plan_tier] ?? PLAN_LIMITS.free;
+    const countRes = await db.query<{ c: number }>(
+      `SELECT COUNT(*)::int AS c FROM _msb_projects WHERE developer_id = $1`,
+      [dev.id]
+    );
+    if ((countRes.rows[0]?.c ?? 0) >= limit.maxProjects) {
+      return reply.code(402).send({
+        error: `Free plan allows up to ${limit.maxProjects} projects (with 14-day inactivity pause). Upgrade to Stackwire Pro ($19/mo) for more projects & never-pause.`,
+      });
+    }
+
     const id = randomUUID();
     const baseSlug = parsed.data.name
       .toLowerCase()
@@ -199,11 +216,12 @@ export function registerDeveloperRoutes(
     const anonKey = generateApiKey('msb_anon');
     const serviceKey = generateApiKey('msb_service');
 
+    const neverPauses = dev.plan_tier !== 'free';
     const res = await db.query<ProjectRecord>(
       `INSERT INTO _msb_projects (id, name, slug, anon_key, service_key, plan_tier, never_pauses, developer_id)
-       VALUES ($1, $2, $3, $4, $5, $6, TRUE, $7)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, name, slug, anon_key, service_key, plan_tier, never_pauses, single_device_auth, created_at`,
-      [id, parsed.data.name, slug, anonKey, serviceKey, dev.plan_tier, dev.id]
+      [id, parsed.data.name, slug, anonKey, serviceKey, dev.plan_tier, neverPauses, dev.id]
     );
     await db.exec(`CREATE SCHEMA IF NOT EXISTS ${quoteIdent(projectSchemaName(id), 'schema')}`);
     const p = res.rows[0];

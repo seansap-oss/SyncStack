@@ -610,38 +610,38 @@ export default function StorefrontPage() {
               Stackwire Cloud SaaS
             </span>
             <h2 className="mt-3 text-3xl font-extrabold text-white">
-              Same Developer Experience &mdash; $4 Cheaper on Pro
+              Same Developer Experience &mdash; $6 Cheaper on Pro
             </h2>
             <p className="mt-2 text-sm text-zinc-400">
-              Postgres, Auth, Storage, Realtime, Edge Functions &amp; AI Copilot. Unlimited projects
-              and zero 7-day auto-pause.
+              Postgres, Auth, Storage, Realtime, Edge Functions &amp; AI Copilot. 3 free projects
+              with 14-day pause, or $19/mo Pro with unlimited projects and never-pause.
             </p>
           </div>
 
           <div className="mt-10 grid gap-6 lg:grid-cols-3">
             {[
               {
-                name: 'Free Forever',
+                name: 'Free Starter',
                 price: '$0',
                 sub: '/month',
                 highlight: false,
                 features: [
-                  'Unlimited Projects (vs 2 on Supabase)',
-                  'Never Pauses (No 7-day sleep)',
+                  '3 Free Projects (vs 2 on Supabase)',
+                  '14-Day Inactivity Pause (2x longer than Supabase)',
                   '500 MB Postgres + 1 GB Storage',
-                  '50,000 Monthly Active Users',
+                  '50,000 Monthly Active Users + AI MCP',
                 ],
               },
               {
-                name: 'Pro Plan ($4 Cheaper)',
-                price: '$16',
-                sub: '/month (vs $20+ elsewhere)',
+                name: 'Pro Plan (Save $6)',
+                price: '$19',
+                sub: '/month (vs $25 elsewhere)',
                 highlight: true,
                 features: [
+                  'Unlimited Projects & Never Pauses',
                   '8 GB Postgres + 100 GB Storage',
                   '100,000 MAU + 1-Device Anti-Piracy Lock',
-                  'Daily Automated Backups & Logs',
-                  'Priority Claude / GPT-4o / Gemini Copilot',
+                  'Daily Backups & Priority Claude / GPT / Gemini Copilot',
                 ],
               },
               {

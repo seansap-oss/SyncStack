@@ -26,7 +26,7 @@ export async function checkTableQuota(db: DbClient, projectId: string, planTier 
   );
   const count = res.rows[0]?.c ?? 0;
   if (count >= TIER_QUOTAS[tier].maxTables) {
-    return `Table quota reached for "${tier}" plan (${TIER_QUOTAS[tier].maxTables} tables). Upgrade to Stackwire Pro ($16/mo).`;
+    return `Table quota reached for "${tier}" plan (${TIER_QUOTAS[tier].maxTables} tables). Upgrade to Stackwire Pro ($19/mo).`;
   }
   return null;
 }
@@ -39,7 +39,7 @@ export async function checkFunctionQuota(db: DbClient, projectId: string, planTi
   );
   const count = res.rows[0]?.c ?? 0;
   if (count >= TIER_QUOTAS[tier].maxFunctions) {
-    return `Edge Function quota reached for "${tier}" plan (${TIER_QUOTAS[tier].maxFunctions} functions). Upgrade to Stackwire Pro ($16/mo).`;
+    return `Edge Function quota reached for "${tier}" plan (${TIER_QUOTAS[tier].maxFunctions} functions). Upgrade to Stackwire Pro ($19/mo).`;
   }
   return null;
 }
@@ -57,7 +57,7 @@ export async function checkStorageQuota(
   );
   const used = res.rows[0]?.bytes ?? 0;
   if (used + incomingBytes > TIER_QUOTAS[tier].maxStorageBytes) {
-    return `Storage quota exceeded for "${tier}" plan. Upgrade to Stackwire Pro ($16/mo) for 100 GB.`;
+    return `Storage quota exceeded for "${tier}" plan. Upgrade to Stackwire Pro ($19/mo) for 100 GB.`;
   }
   return null;
 }

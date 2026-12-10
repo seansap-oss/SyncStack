@@ -135,15 +135,56 @@ export function registerMcpAndOpenApiRoutes(
   db: DbClient,
   requireAdminSecret: (req: any, rep: any) => Promise<unknown>
 ) {
+  const llmsText = (baseUrl: string) => `# Stackwire Cloud — AI Coder Integration Guide (/llms.txt)
+Base URL: ${baseUrl}
+SDK: npm install @stackwire/js
+
+## Quickstart (@stackwire/js)
+import { createClient } from '@stackwire/js';
+const db = createClient('${baseUrl}', '<PROJECT_ANON_KEY>');
+
+// Auth
+await db.auth.signUp({ email, password });
+await db.auth.signInWithPassword({ email, password });
+db.auth.signInWithOAuth({ provider: 'google', redirectTo: window.location.origin });
+
+// Database CRUD + Nested Joins + Live Sync
+const { data } = await db.from('courses').select('*').include('lessons').eq('active', true).execute();
+await db.from('courses').insert({ title: 'UPSC GS' });
+await db.from('answers').upsert({ attempt_key: 'u1_q1', answer: 'B' }, 'attempt_key');
+const unsub = db.from('messages').order('created_at', false).subscribe((rows) => console.log(rows));
+
+// Storage & Edge Functions
+await db.storage.from('pdfs').upload('notes.pdf', base64String, 'application/pdf');
+await db.realtime.publish('room_1', 'chat', { text: 'Hello' });
+
+## MCP Server (Cursor, Claude Desktop, Antigravity, Windsurf)
+Endpoint: POST ${baseUrl}/v1/mcp
+Auth Header: x-api-key: <PROJECT_SERVICE_KEY> (or x-admin-secret for platform admin)
+
+## OpenAPI 3.0 (ChatGPT Actions)
+Spec URL: ${baseUrl}/v1/openapi.json
+`;
+
+  app.get('/llms.txt', async (request, reply) => {
+    const baseUrl = `${request.protocol}://${request.hostname}`;
+    return reply.header('Content-Type', 'text/plain; charset=utf-8').send(llmsText(baseUrl));
+  });
+
+  app.get('/v1/llms.txt', async (request, reply) => {
+    const baseUrl = `${request.protocol}://${request.hostname}`;
+    return reply.header('Content-Type', 'text/plain; charset=utf-8').send(llmsText(baseUrl));
+  });
+
   app.get('/v1/openapi.json', async (request, reply) => {
     const baseUrl = `${request.protocol}://${request.hostname}`;
     return reply.send({
       openapi: '3.0.3',
       info: {
-        title: 'My Super Base API',
-        version: '0.4.0',
+        title: 'Stackwire Cloud API',
+        version: '0.5.0',
         description:
-          'Unlimited, never-pausing BaaS API compatible with Anthropic Claude, OpenAI GPT-4o, Google Gemini, Codex, and Antigravity.',
+          'Stackwire BaaS API compatible with Bolt, Cursor, Anthropic Claude, OpenAI GPT-4o / ChatGPT Actions, Google Gemini, Codex, and Antigravity.',
       },
       servers: [{ url: baseUrl }],
       paths: {
@@ -185,7 +226,26 @@ export function registerMcpAndOpenApiRoutes(
     });
   });
 
-  app.post('/v1/mcp', { preHandler: requireAdminSecret }, async (request, reply) => {
+  app.post('/v1/mcp', async (request, reply) => {
+    let scopedProjectId: string | null = null;
+    const apiKey =
+      (request.headers['x-api-key'] as string | undefined) ??
+      (request.headers['apikey'] as string | undefined);
+
+    if (apiKey?.startsWith('msb_service_')) {
+      const pRes = await db.query<{ id: string }>(
+        `SELECT id FROM _msb_projects WHERE service_key = $1 LIMIT 1`,
+        [apiKey.trim()]
+      );
+      if (!pRes.rows[0]) {
+        return reply.code(401).send({ error: 'Invalid project service_role API key' });
+      }
+      scopedProjectId = pRes.rows[0].id;
+    } else {
+      await requireAdminSecret(request, reply);
+      if (reply.sent) return;
+    }
+
     const body = request.body as {
       jsonrpc?: string;
       id?: string | number | null;
@@ -214,6 +274,16 @@ export function registerMcpAndOpenApiRoutes(
     if (body?.method === 'tools/call') {
       const toolName = body.params?.name as string;
       const args = (body.params?.arguments ?? {}) as Record<string, any>;
+      if (scopedProjectId) {
+        if (['list_projects', 'create_project', 'update_storefront'].includes(toolName)) {
+          return reply.send({
+            jsonrpc: '2.0',
+            id,
+            error: { code: -32603, message: `Tool "${toolName}" requires platform admin secret` },
+          });
+        }
+        args.projectId = scopedProjectId;
+      }
 
       try {
         let data: unknown;

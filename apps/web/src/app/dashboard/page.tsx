@@ -254,7 +254,7 @@ export default function DeveloperDashboardPage() {
             <div>
               <h1 className="text-lg font-bold text-white">Stackwire Cloud</h1>
               <p className="text-xs text-zinc-400">
-                Free Forever ($0) or Pro ($16/mo &mdash; $9 cheaper than Supabase/Appwrite/Convex)
+                Free ($0 &middot; 3 projects &middot; 14d pause) or Pro ($19/mo &mdash; $6 cheaper than $25 Supabase)
               </p>
             </div>
           </div>
@@ -390,7 +390,7 @@ export default function DeveloperDashboardPage() {
           <div className="flex items-center gap-3">
             <span className="text-xs font-semibold text-zinc-400">{dev.email}</span>
             <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold uppercase text-emerald-400">
-              {dev.planTier} ({dev.planTier === 'pro' ? '$16/mo' : '$0/mo'})
+              {dev.planTier} ({dev.planTier === 'pro' ? '$19/mo' : dev.planTier === 'custom' ? '$49/mo' : '$0/mo'})
             </span>
             <select
               value={activeProj?.id ?? ''}
@@ -428,7 +428,7 @@ export default function DeveloperDashboardPage() {
               onClick={() => setTab('billing')}
               className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300"
             >
-              Pro $16/mo
+              Pro $19/mo
             </button>
           </div>
         </header>
@@ -633,11 +633,67 @@ export default function DeveloperDashboardPage() {
               )}
 
               {tab === 'docs' && activeProj && (
-                <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5 space-y-4">
-                  <h3 className="text-sm font-bold text-white">
-                    JavaScript / TypeScript SDK Quickstart (@stackwire/js)
-                  </h3>
-                  <pre className="overflow-auto rounded-lg bg-[#090c10] p-4 font-mono text-xs text-emerald-300">
+                <div className="space-y-6">
+                  <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5 space-y-4">
+                    <h3 className="text-sm font-bold text-white">
+                      1-Prompt VibeCoder Setup (Bolt, Cursor, ChatGPT, Claude, Gemini)
+                    </h3>
+                    <p className="text-xs text-zinc-400">
+                      Paste this prompt into any AI coder so it builds tables, auth, storage, and UI
+                      automatically on your Stackwire project:
+                    </p>
+                    <pre className="overflow-auto rounded-lg bg-[#090c10] p-4 font-mono text-xs text-cyan-300 whitespace-pre-wrap">
+{`Use Stackwire Cloud as my backend (${API_BASE}).
+Read ${API_BASE}/llms.txt for full docs.
+Public Anon Key: ${activeProj.anonKey}
+Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
+                    </pre>
+                  </div>
+
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5 space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                        Cursor / Claude Desktop / Antigravity MCP Config
+                      </h4>
+                      <pre className="overflow-auto rounded-lg bg-[#090c10] p-3 font-mono text-[11px] text-zinc-300">
+{`{
+  "mcpServers": {
+    "stackwire": {
+      "url": "${API_BASE}/v1/mcp",
+      "headers": {
+        "x-api-key": "${activeProj.serviceKey}"
+      }
+    }
+  }
+}`}
+                      </pre>
+                    </div>
+                    <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5 space-y-2">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                        ChatGPT Custom GPT Actions &amp; llms.txt
+                      </h4>
+                      <div className="space-y-2 text-xs text-zinc-300">
+                        <div>
+                          <div className="text-zinc-500">OpenAPI 3.0 Spec URL (Import in ChatGPT):</div>
+                          <code className="mt-1 block rounded bg-[#090c10] p-2 text-emerald-300">
+                            {API_BASE}/v1/openapi.json
+                          </code>
+                        </div>
+                        <div>
+                          <div className="text-zinc-500">AI Coder Docs URL (/llms.txt):</div>
+                          <code className="mt-1 block rounded bg-[#090c10] p-2 text-emerald-300">
+                            {API_BASE}/llms.txt
+                          </code>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5 space-y-4">
+                    <h3 className="text-sm font-bold text-white">
+                      JavaScript / TypeScript SDK Quickstart (@stackwire/js)
+                    </h3>
+                    <pre className="overflow-auto rounded-lg bg-[#090c10] p-4 font-mono text-xs text-emerald-300">
 {`import { createClient } from '@stackwire/js';
 
 const db = createClient('${API_BASE}', '${activeProj.anonKey}');
@@ -655,7 +711,8 @@ await db.auth.signInWithPassword({ email: 'student@example.com', password: 'secr
 
 // 4. Realtime Chat & WebRTC Calls
 await db.realtime.publish('batch-2026', 'chat', { text: 'Hello!' });`}
-                  </pre>
+                    </pre>
+                  </div>
                 </div>
               )}
 
@@ -665,24 +722,24 @@ await db.realtime.publish('batch-2026', 'chat', { text: 'Hello!' });`}
                     {[
                       {
                         id: 'free',
-                        name: 'Free Forever',
+                        name: 'Free Starter',
                         price: '$0/mo',
                         features: [
-                          'Unlimited Projects (vs 2 on Supabase)',
-                          'Never Pauses (No 7-day sleep)',
+                          '3 Projects Free (vs 2 on Supabase)',
+                          '14-Day Pause (2x longer than Supabase)',
                           '500 MB DB + 1 GB Storage',
-                          'Auth, REST, Realtime & Edge Functions',
+                          'Auth, REST, Realtime & AI MCP',
                         ],
                       },
                       {
                         id: 'pro',
-                        name: 'Pro Plan (Save $4)',
-                        price: '$16/mo',
+                        name: 'Pro Plan (Save $6)',
+                        price: '$19/mo',
                         features: [
-                          '$4 cheaper than $20 Supabase Pro',
-                          '8 GB DB + 100 GB Storage',
-                          '100,000 MAU + 1-Device Lock',
-                          'Daily Backups & Priority AI Copilot',
+                          '$6 cheaper than $25 Supabase Pro',
+                          'Unlimited Projects & Never Pauses',
+                          '8 GB DB + 100 GB Storage + 100k MAU',
+                          '1-Device Lock, Backups & Priority AI',
                         ],
                       },
                       {
