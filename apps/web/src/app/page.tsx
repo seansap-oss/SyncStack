@@ -61,6 +61,7 @@ export default function StorefrontPage() {
 
   // Minimalist Japanese Off-White (Washi) default, with optional Dark (Sumi) toggle
   const [darkMode, setDarkMode] = useState(false);
+  const [isSignedIn, setIsSignedIn] = useState(false);
 
   function startCopyrightHold() {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
@@ -133,6 +134,7 @@ export default function StorefrontPage() {
   ]);
 
   useEffect(() => {
+    setIsSignedIn(Boolean(window.localStorage.getItem('msb_dev_token')));
     apiFetch<StoreSettings>('/v1/store/settings')
       .then((s) => {
         setSettings(s);
@@ -382,9 +384,10 @@ export default function StorefrontPage() {
 
             <Link
               href="/dashboard"
-              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${t.pillIdle}`}
+              className={`flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${t.pillIdle}`}
             >
-              Client Sign In
+              {isSignedIn && <span className="h-2 w-2 rounded-full bg-emerald-500" />}
+              <span>{isSignedIn ? 'Open Studio' : 'Client Sign In'}</span>
             </Link>
 
             <button

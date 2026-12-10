@@ -624,13 +624,14 @@ export default function DeveloperDashboardPage() {
     <div className={`flex min-h-screen ${t.shell}`}>
       {/* Slim Studio Icon Rail */}
       <aside className={`flex w-16 flex-col items-center border-r py-4 ${t.rail}`}>
-        <Link
-          href="/"
-          title="Stackwire Home"
+        <button
+          type="button"
+          onClick={() => setTab('overview')}
+          title="Stackwire Studio Overview"
           className="mb-6 flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500"
         >
           <Database className="h-5 w-5" />
-        </Link>
+        </button>
         <nav className="flex flex-1 flex-col gap-1.5">
           {[
             { id: 'overview', icon: Home, label: 'Project Overview' },
@@ -752,6 +753,13 @@ export default function DeveloperDashboardPage() {
             >
               Pro $19/mo
             </button>
+            <Link
+              href="/"
+              className={`rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
+              title="Go to Landing Page (keeps you signed in)"
+            >
+              Home
+            </Link>
           </div>
         </header>
 
