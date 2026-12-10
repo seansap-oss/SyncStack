@@ -6,22 +6,17 @@ import QRCode from 'qrcode';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
-  Cloud,
-  Code2,
   Copy,
-  Database,
   Globe,
-  Layers,
   Lock,
-  Megaphone,
   MessageCircle,
+  Moon,
   Printer,
   Search,
   Send,
-  Server,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
@@ -60,19 +55,12 @@ interface DomainResult {
   priceInr: number;
 }
 
-const CATEGORY_GRADIENT: Record<string, string> = {
-  'IT Hosting': 'from-violet-500/25 via-fuchsia-500/15 to-transparent border-violet-500/30',
-  Domains: 'from-cyan-500/25 via-sky-500/15 to-transparent border-cyan-500/30',
-  'DNS Configuration': 'from-emerald-500/25 via-teal-500/15 to-transparent border-emerald-500/30',
-  'Web Design': 'from-pink-500/25 via-rose-500/15 to-transparent border-pink-500/30',
-  'Software & ERP': 'from-amber-500/25 via-orange-500/15 to-transparent border-amber-500/30',
-  'SEO & Marketing': 'from-indigo-500/25 via-blue-500/15 to-transparent border-indigo-500/30',
-  'Backend & API': 'from-emerald-500/25 via-cyan-500/15 to-transparent border-emerald-500/30',
-};
-
 export default function StorefrontPage() {
   const router = useRouter();
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Minimalist Japanese Off-White (Washi) default, with optional Dark (Sumi) toggle
+  const [darkMode, setDarkMode] = useState(false);
 
   function startCopyrightHold() {
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
@@ -87,12 +75,13 @@ export default function StorefrontPage() {
       holdTimerRef.current = null;
     }
   }
+
   const [settings, setSettings] = useState<StoreSettings>({
     brandName: 'Stackwire',
-    heroTitle: 'All-in-One Cloud, Hosting, Software & Digital Growth',
+    heroTitle: 'Calm, AI-Native Backend & Cloud Infrastructure',
     heroSubtitle:
-      'Register domains, launch NVMe hosting, configure DNS, build custom web & ERP software, and grow with SEO & digital marketing.',
-    tagline: 'All-in-One Cloud & IT Solutions Provider',
+      'Built for VibeCoders and modern teams. Connect your AI coder with one prompt, or order domains, hosting, DNS, web design, and custom ERP software.',
+    tagline: 'Crafted Infrastructure for VibeCoders & Growing Businesses',
     supportEmail: 'support@stackwire.cloud',
     currency: 'AUD',
     menuItems: [
@@ -137,31 +126,11 @@ export default function StorefrontPage() {
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'bot'; text: string }>>([
-    { role: 'bot', text: 'Hi! Ask me about domains, NVMe hosting, LMS/ERP software, or pricing.' },
+    {
+      role: 'bot',
+      text: 'Hello! Ask me about VibeCoder AI setup, domains, hosting, LMS/ERP software, or pricing.',
+    },
   ]);
-
-  async function handleSendChat(e: React.FormEvent) {
-    e.preventDefault();
-    const msg = chatInput.trim();
-    if (!msg) return;
-    setChatMessages((prev) => [...prev, { role: 'user', text: msg }]);
-    setChatInput('');
-    setChatLoading(true);
-    try {
-      const res = await apiFetch<{ reply: string }>('/v1/ai/chat', {
-        method: 'POST',
-        body: JSON.stringify({ message: msg }),
-      });
-      setChatMessages((prev) => [...prev, { role: 'bot', text: res.reply }]);
-    } catch {
-      setChatMessages((prev) => [
-        ...prev,
-        { role: 'bot', text: 'Unable to reach AI assistant right now.' },
-      ]);
-    } finally {
-      setChatLoading(false);
-    }
-  }
 
   useEffect(() => {
     apiFetch<StoreSettings>('/v1/store/settings')
@@ -240,8 +209,7 @@ export default function StorefrontPage() {
   }
 
   function handleSelectDomain(domain: string) {
-    const domainProd =
-      products.find((p) => p.category === 'Domains') ?? products[0];
+    const domainProd = products.find((p) => p.category === 'Domains') ?? products[0];
     if (domainProd) {
       addToCart(domainProd, `Domain: ${domain}`);
     }
@@ -298,26 +266,75 @@ export default function StorefrontPage() {
     }
   }
 
+  async function handleSendChat(e: React.FormEvent) {
+    e.preventDefault();
+    const msg = chatInput.trim();
+    if (!msg) return;
+    setChatMessages((prev) => [...prev, { role: 'user', text: msg }]);
+    setChatInput('');
+    setChatLoading(true);
+    try {
+      const res = await apiFetch<{ reply: string }>('/v1/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({ message: msg }),
+      });
+      setChatMessages((prev) => [...prev, { role: 'bot', text: res.reply }]);
+    } catch {
+      setChatMessages((prev) => [
+        ...prev,
+        { role: 'bot', text: 'Unable to reach AI assistant right now.' },
+      ]);
+    } finally {
+      setChatLoading(false);
+    }
+  }
+
+  // Theme tokens (Japanese Washi Off-White default vs Sumi Dark)
+  const t = darkMode
+    ? {
+        page: 'bg-[#0C0E13] text-[#F3F2EE]',
+        header: 'border-[#222632] bg-[#0C0E13]/90',
+        surface: 'bg-[#141821] border-[#262B38]',
+        subtleSurface: 'bg-[#191E29] border-[#262B38]',
+        muted: 'text-[#9CA3AF]',
+        accentBg: 'bg-[#34D399] text-[#0A0D12] hover:bg-[#6EE7B7]',
+        accentText: 'text-[#34D399]',
+        pillActive: 'bg-[#F3F2EE] text-[#0C0E13]',
+        pillIdle: 'border-[#262B38] bg-[#141821] text-[#D1D5DB] hover:border-[#3E4556]',
+        input: 'border-[#2A3040] bg-[#0C0E13] text-[#F3F2EE]',
+        border: 'border-[#222632]',
+      }
+    : {
+        page: 'bg-[#F6F4EF] text-[#1C1B18]',
+        header: 'border-[#E5E1D8] bg-[#F6F4EF]/90',
+        surface: 'bg-[#FFFFFF] border-[#E5E1D8]',
+        subtleSurface: 'bg-[#EFECE4] border-[#E0DBD0]',
+        muted: 'text-[#615E55]',
+        accentBg: 'bg-[#244D40] text-[#F6F4EF] hover:bg-[#1C3D33]',
+        accentText: 'text-[#244D40]',
+        pillActive: 'bg-[#1C1B18] text-[#F6F4EF]',
+        pillIdle: 'border-[#DDD8CE] bg-[#FFFFFF] text-[#4A4842] hover:border-[#1C1B18]',
+        input: 'border-[#D8D3C8] bg-[#FAF9F6] text-[#1C1B18]',
+        border: 'border-[#E5E1D8]',
+      };
+
   return (
-    <div className="min-h-screen bg-[#080a12] text-zinc-100">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#080a12]/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-3.5">
+    <div className={`min-h-screen transition-colors duration-300 ${t.page}`}>
+      {/* Minimalist Header */}
+      <header className={`sticky top-0 z-30 border-b backdrop-blur-md ${t.header}`}>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-6 py-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 text-white shadow-lg shadow-violet-500/25">
-              <Cloud className="h-5 w-5" />
+            <div
+              className={`flex h-9 w-9 items-center justify-center rounded-lg border text-sm font-serif font-bold ${t.surface}`}
+            >
+              S
             </div>
             <div>
-              <span className="text-lg font-extrabold tracking-tight text-white">
-                {settings.brandName}
-              </span>
-              <span className="ml-2 hidden rounded-full bg-gradient-to-r from-violet-500/20 to-cyan-500/20 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 ring-1 ring-cyan-400/30 lg:inline-block">
-                All-in-One Cloud
-              </span>
+              <span className="font-serif text-2xl tracking-tight">{settings.brandName}</span>
             </div>
           </div>
 
-          <nav className="hidden items-center gap-5 text-xs font-medium text-zinc-300 lg:flex">
+          <nav className={`hidden items-center gap-6 text-xs font-medium lg:flex ${t.muted}`}>
             {settings.menuItems.map((item) => (
               <a
                 key={item}
@@ -325,7 +342,7 @@ export default function StorefrontPage() {
                 onClick={() => {
                   if (categories.includes(item)) setSelectedCategory(item);
                 }}
-                className="transition hover:text-cyan-300"
+                className="transition hover:opacity-75"
               >
                 {item}
               </a>
@@ -333,147 +350,147 @@ export default function StorefrontPage() {
           </nav>
 
           <div className="flex items-center gap-2.5">
+            {/* Washi Light / Sumi Dark Toggle */}
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              title={darkMode ? 'Switch to Japanese Off-White Mode' : 'Switch to Dark Mode'}
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${t.pillIdle}`}
+            >
+              {darkMode ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{darkMode ? 'Light' : 'Dark'}</span>
+            </button>
+
             {/* AUD / INR Switcher */}
-            <div className="flex rounded-lg border border-white/10 bg-white/5 p-0.5 text-xs">
+            <div className={`flex rounded-lg border p-0.5 text-xs ${t.surface}`}>
               <button
                 onClick={() => setCurrency('AUD')}
                 className={`rounded-md px-2.5 py-1 font-semibold transition ${
-                  currency === 'AUD'
-                    ? 'bg-gradient-to-r from-violet-500 to-cyan-500 text-white'
-                    : 'text-zinc-400 hover:text-white'
+                  currency === 'AUD' ? t.pillActive : t.muted
                 }`}
               >
-                AUD $
+                AUD
               </button>
               <button
                 onClick={() => setCurrency('INR')}
                 className={`rounded-md px-2.5 py-1 font-semibold transition ${
-                  currency === 'INR'
-                    ? 'bg-gradient-to-r from-emerald-500 to-cyan-500 text-zinc-950'
-                    : 'text-zinc-400 hover:text-white'
+                  currency === 'INR' ? t.pillActive : t.muted
                 }`}
               >
-                INR ₹
+                INR
               </button>
             </div>
 
             <Link
               href="/dashboard"
-              className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20"
+              className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition ${t.pillIdle}`}
             >
-              Client Sign In / Cloud
+              Client Sign In
             </Link>
 
             <button
               onClick={() => setCartOpen(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 px-3.5 py-2 text-xs font-bold text-white shadow-lg shadow-fuchsia-500/25 transition hover:opacity-90"
+              className={`flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${t.accentBg}`}
             >
-              <ShoppingCart className="h-4 w-4" />
+              <ShoppingCart className="h-3.5 w-3.5" />
               <span>({cart.reduce((s, i) => s + i.quantity, 0)})</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Vibrant All-in-One Cloud Hero Section (No domain search here!) */}
-      <section className="relative overflow-hidden border-b border-white/10">
-        <div className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-violet-600/25 blur-3xl" />
-        <div className="pointer-events-none absolute -right-24 top-10 h-96 w-96 rounded-full bg-cyan-500/20 blur-3xl" />
-        <div className="pointer-events-none absolute bottom-0 left-1/3 h-64 w-64 rounded-full bg-fuchsia-500/15 blur-3xl" />
-
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-6 py-16 lg:grid-cols-2 lg:py-20">
-          <div>
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/15 px-3.5 py-1.5 text-xs font-semibold text-violet-200">
-              <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
-              {settings.tagline}
+      {/* Editorial Hero Section with Real Photography */}
+      <section className={`border-b ${t.border}`}>
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-16 lg:grid-cols-12 lg:py-24">
+          <div className="lg:col-span-6">
+            <div
+              className={`mb-5 inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-xs font-medium ${t.subtleSurface}`}
+            >
+              <Sparkles className={`h-3.5 w-3.5 ${t.accentText}`} />
+              <span>{settings.tagline}</span>
             </div>
-            <h1 className="bg-gradient-to-r from-white via-cyan-100 to-violet-200 bg-clip-text text-4xl font-extrabold leading-tight tracking-tight text-transparent sm:text-5xl">
+            <h1 className="font-serif text-4xl leading-[1.12] tracking-tight sm:text-6xl">
               {settings.heroTitle}
             </h1>
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-zinc-300">
+            <p className={`mt-5 max-w-xl text-base leading-relaxed ${t.muted}`}>
               {settings.heroSubtitle}
             </p>
 
             <div className="mt-8 flex flex-wrap gap-3.5">
+              <Link
+                href="/dashboard"
+                className={`rounded-xl px-6 py-3 text-sm font-semibold transition ${t.accentBg}`}
+              >
+                Start Free — VibeCoder Cloud
+              </Link>
               <a
                 href="#products"
-                className="rounded-xl bg-gradient-to-r from-violet-500 via-fuchsia-500 to-pink-500 px-6 py-3 text-sm font-bold text-white shadow-xl shadow-violet-500/25 transition hover:opacity-95"
+                className={`rounded-xl border px-6 py-3 text-sm font-semibold transition ${t.pillIdle}`}
               >
-                Explore All IT Services
-              </a>
-              <a
-                href="#domains"
-                className="rounded-xl border border-cyan-400/40 bg-cyan-500/10 px-6 py-3 text-sm font-bold text-cyan-200 transition hover:bg-cyan-500/20"
-              >
-                Find Your Domain
+                Explore Services
               </a>
             </div>
 
-            <div className="mt-8 grid grid-cols-3 gap-3 text-xs">
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-                <div className="font-bold text-emerald-400">99.9% Uptime</div>
-                <div className="text-zinc-400">NVMe Cloud Hosting</div>
+            <div className={`mt-10 grid grid-cols-3 gap-4 border-t pt-6 text-xs ${t.border}`}>
+              <div>
+                <div className="font-semibold">1-Prompt AI Setup</div>
+                <div className={`mt-0.5 ${t.muted}`}>Built-in MCP &amp; OpenAPI</div>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-                <div className="font-bold text-cyan-300">AU &amp; IN Pay</div>
-                <div className="text-zinc-400">PayID &amp; UPI QR</div>
+              <div>
+                <div className="font-semibold">3 Free Projects</div>
+                <div className={`mt-0.5 ${t.muted}`}>14-day inactivity window</div>
               </div>
-              <div className="rounded-xl border border-white/10 bg-white/5 p-3">
-                <div className="font-bold text-pink-300">Custom ERP</div>
-                <div className="text-zinc-400">Web, LMS &amp; SEO</div>
+              <div>
+                <div className="font-semibold">AU PayID &amp; IN UPI</div>
+                <div className={`mt-0.5 ${t.muted}`}>Instant branded receipts</div>
               </div>
             </div>
           </div>
 
-          <div className="relative">
-            <div className="absolute -inset-1 rounded-3xl bg-gradient-to-tr from-violet-500 via-cyan-400 to-pink-500 opacity-40 blur-lg" />
-            <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-[#0f1424] shadow-2xl">
+          <div className="lg:col-span-6">
+            <div className={`overflow-hidden rounded-2xl border p-2 shadow-sm ${t.surface}`}>
               <img
-                src="/images/hero-cloud.jpg"
-                alt="All-in-One Cloud Hosting, Domains, Software and IT Solutions"
-                className="h-auto w-full object-cover"
+                src="/images/hero-vibecoder.jpg"
+                alt="Developer building with Stackwire AI-native backend in a calm workspace"
+                className="h-auto w-full rounded-xl object-cover"
               />
+              <div className={`flex items-center justify-between px-3 py-2.5 text-xs ${t.muted}`}>
+                <span>VibeCoder &amp; AI-Native Backend Ready</span>
+                <span className="font-mono">/llms.txt &middot; /v1/mcp</span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Dedicated Domains Section (Domain Search lives here!) */}
-      <section
-        id="domains"
-        className="border-b border-white/10 bg-gradient-to-r from-cyan-950/30 via-[#0b1020] to-violet-950/30 py-14"
-      >
+      {/* Dedicated Domains Section (Domain Search lives here) */}
+      <section id="domains" className={`border-b py-14 ${t.border}`}>
         <div className="mx-auto max-w-5xl px-6">
-          <div className="rounded-3xl border border-cyan-400/25 bg-[#0d1324]/90 p-6 shadow-xl sm:p-8">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
-                  <Globe className="h-4 w-4" />
-                  Domains &amp; DNS Center
-                </div>
-                <h2 className="mt-1 text-2xl font-extrabold text-white">
-                  Search &amp; Register Your Domain Name
-                </h2>
-                <p className="text-xs text-zinc-400">
-                  Instant availability check for .com.au, .com, .in, .io, and .org with free DNS setup.
-                </p>
-              </div>
+          <div className={`rounded-2xl border p-6 sm:p-8 ${t.surface}`}>
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
+              <Globe className={`h-4 w-4 ${t.accentText}`} />
+              <span>Domains &amp; DNS Center</span>
             </div>
+            <h2 className="mt-2 font-serif text-3xl tracking-tight">
+              Search &amp; Register Your Domain Name
+            </h2>
+            <p className={`mt-1 text-xs ${t.muted}`}>
+              Instant availability for .com.au, .com, .in, .io, and .org with managed DNS setup.
+            </p>
 
             <form onSubmit={handleDomainSearch} className="mt-5 flex flex-col gap-3 sm:flex-row">
               <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-3 h-4 w-4 text-zinc-400" />
+                <Search className={`absolute left-3.5 top-3 h-4 w-4 ${t.muted}`} />
                 <input
                   value={domainInput}
                   onChange={(e) => setDomainInput(e.target.value)}
-                  placeholder="Enter your brand or domain name (e.g. mycoaching)"
-                  className="w-full rounded-xl border border-white/15 bg-[#080a12] py-2.5 pl-10 pr-4 text-sm text-white outline-none focus:border-cyan-400"
+                  placeholder="Enter your brand or domain name (e.g. stackwire)"
+                  className={`w-full rounded-xl border py-2.5 pl-10 pr-4 text-sm outline-none ${t.input}`}
                 />
               </div>
               <button
                 type="submit"
                 disabled={domainLoading}
-                className="rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 px-6 py-2.5 text-sm font-bold text-zinc-950 transition hover:opacity-90"
+                className={`rounded-xl px-6 py-2.5 text-sm font-semibold transition ${t.accentBg}`}
               >
                 {domainLoading ? 'Checking...' : 'Check Domain'}
               </button>
@@ -484,18 +501,18 @@ export default function StorefrontPage() {
                 {domainResults.map((d) => (
                   <div
                     key={d.domain}
-                    className="flex items-center justify-between rounded-xl border border-white/10 bg-[#080a12] px-3.5 py-2.5 text-xs"
+                    className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs ${t.subtleSurface}`}
                   >
                     <div>
-                      <div className="font-bold text-white">{d.domain}</div>
-                      <div className={d.available ? 'text-emerald-400' : 'text-rose-400'}>
+                      <div className="font-semibold">{d.domain}</div>
+                      <div className={d.available ? t.accentText : 'text-rose-500'}>
                         {d.available ? 'Available' : 'Taken'}
                       </div>
                     </div>
                     {d.available && (
                       <button
                         onClick={() => handleSelectDomain(d.domain)}
-                        className="rounded-lg bg-cyan-400/15 px-3 py-1.5 font-semibold text-cyan-300 ring-1 ring-cyan-400/30 hover:bg-cyan-400/25"
+                        className={`rounded-lg px-3 py-1.5 font-semibold ${t.accentBg}`}
                       >
                         {formatPrice(currency === 'AUD' ? d.priceAud : d.priceInr, currency)} + Add
                       </button>
@@ -508,16 +525,16 @@ export default function StorefrontPage() {
         </div>
       </section>
 
-      {/* Colorful Products & Services Catalog */}
+      {/* Products & Services Catalog */}
       <section id="products" className="mx-auto max-w-7xl px-6 py-16">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
-            <h2 className="text-3xl font-extrabold text-white">
-              Complete IT, Software &amp; Marketing Solutions
+            <h2 className="font-serif text-3xl tracking-tight sm:text-4xl">
+              IT, Software &amp; Digital Services
             </h2>
-            <p className="mt-1 text-sm text-zinc-400">
-              Showing prices in <strong className="text-white">{currency}</strong> &mdash; pay
-              directly via {currency === 'INR' ? 'UPI / Dynamic QR Code' : 'Australian PayID'}.
+            <p className={`mt-1 text-sm ${t.muted}`}>
+              Prices shown in <strong>{currency}</strong> &mdash; pay directly via{' '}
+              {currency === 'INR' ? 'UPI / Dynamic QR Code' : 'Australian PayID'}.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -525,10 +542,8 @@ export default function StorefrontPage() {
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                  selectedCategory === cat
-                    ? 'bg-gradient-to-r from-violet-500 to-cyan-500 text-white shadow-md'
-                    : 'border border-white/10 bg-white/5 text-zinc-300 hover:border-white/25'
+                className={`rounded-lg border px-3.5 py-1.5 text-xs font-medium transition ${
+                  selectedCategory === cat ? t.pillActive : t.pillIdle
                 }`}
               >
                 {cat}
@@ -538,83 +553,78 @@ export default function StorefrontPage() {
         </div>
 
         <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredProducts.map((product) => {
-            const grad =
-              CATEGORY_GRADIENT[product.category] ??
-              'from-violet-500/20 to-transparent border-white/15';
-            return (
-              <div
-                key={product.id}
-                className={`flex flex-col justify-between rounded-2xl border bg-gradient-to-b ${grad} bg-[#0e1220] p-6 shadow-lg transition hover:-translate-y-0.5`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-lg bg-white/10 px-2.5 py-1 text-xs font-semibold text-white">
-                      {product.category}
-                    </span>
-                    {product.badge ? (
-                      <span className="rounded-full bg-gradient-to-r from-amber-400 to-pink-500 px-2.5 py-0.5 text-[11px] font-bold text-zinc-950">
-                        {product.badge}
-                      </span>
-                    ) : (
-                      <span className="text-xs uppercase text-zinc-400">{product.billingCycle}</span>
-                    )}
-                  </div>
-
-                  <h3 className="mt-4 text-xl font-bold text-white">{product.name}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-zinc-300">
-                    {product.description}
-                  </p>
-
-                  <ul className="mt-5 space-y-2">
-                    {product.features.map((feat) => (
-                      <li key={feat} className="flex items-center gap-2 text-xs text-zinc-200">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                        <span>{feat}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
-                  <div>
-                    <span className="text-2xl font-extrabold text-white">
-                      {formatPrice(getUnitPrice(product), currency)}
-                    </span>
-                    <span className="ml-1 text-xs text-zinc-400">
-                      {product.billingCycle === 'monthly'
-                        ? '/mo'
-                        : product.billingCycle === 'yearly'
-                        ? '/yr'
-                        : ''}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => addToCart(product)}
-                    className="rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 px-4 py-2 text-xs font-bold text-zinc-950 shadow transition hover:opacity-90"
+          {filteredProducts.map((product) => (
+            <div
+              key={product.id}
+              className={`flex flex-col justify-between rounded-2xl border p-6 transition hover:shadow-md ${t.surface}`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${t.subtleSurface}`}
                   >
-                    Buy Now
-                  </button>
+                    {product.category}
+                  </span>
+                  {product.badge ? (
+                    <span className={`text-xs font-semibold ${t.accentText}`}>{product.badge}</span>
+                  ) : (
+                    <span className={`text-xs uppercase ${t.muted}`}>{product.billingCycle}</span>
+                  )}
                 </div>
+
+                <h3 className="mt-4 text-lg font-semibold">{product.name}</h3>
+                <p className={`mt-2 text-sm leading-relaxed ${t.muted}`}>{product.description}</p>
+
+                <ul className="mt-5 space-y-2">
+                  {product.features.map((feat) => (
+                    <li key={feat} className="flex items-center gap-2 text-xs">
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 ${t.accentText}`} />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            );
-          })}
+
+              <div className={`mt-6 flex items-center justify-between border-t pt-4 ${t.border}`}>
+                <div>
+                  <span className="text-2xl font-bold">
+                    {formatPrice(getUnitPrice(product), currency)}
+                  </span>
+                  <span className={`ml-1 text-xs ${t.muted}`}>
+                    {product.billingCycle === 'monthly'
+                      ? '/mo'
+                      : product.billingCycle === 'yearly'
+                      ? '/yr'
+                      : ''}
+                  </span>
+                </div>
+                <button
+                  onClick={() => addToCart(product)}
+                  className={`rounded-lg px-4 py-2 text-xs font-semibold transition ${t.accentBg}`}
+                >
+                  Buy Now
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
-      {/* BaaS SaaS Pricing ($0 Free vs $16/mo Pro) */}
-      <section className="border-t border-white/10 bg-gradient-to-b from-[#0b1020] to-[#080a12] py-16">
+      {/* Cloud SaaS Pricing (No Competitor Names) */}
+      <section className={`border-t py-16 ${t.border}`}>
         <div className="mx-auto max-w-7xl px-6">
           <div className="text-center">
-            <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
-              Stackwire Cloud SaaS
+            <span
+              className={`inline-block rounded-full border px-3.5 py-1 text-xs font-medium ${t.subtleSurface}`}
+            >
+              {settings.brandName} Cloud Platform
             </span>
-            <h2 className="mt-3 text-3xl font-extrabold text-white">
-              Same Developer Experience &mdash; $6 Cheaper on Pro
+            <h2 className="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">
+              Competitive Market Pricing &mdash; Built for VibeCoders
             </h2>
-            <p className="mt-2 text-sm text-zinc-400">
-              Postgres, Auth, Storage, Realtime, Edge Functions &amp; AI Copilot. 3 free projects
-              with 14-day pause, or $19/mo Pro with unlimited projects and never-pause.
+            <p className={`mx-auto mt-2 max-w-2xl text-sm ${t.muted}`}>
+              Full PostgreSQL, Auth, Storage, Realtime, Edge Functions, and built-in AI MCP so any
+              AI coder can configure and deploy your backend in seconds.
             </p>
           </div>
 
@@ -626,22 +636,22 @@ export default function StorefrontPage() {
                 sub: '/month',
                 highlight: false,
                 features: [
-                  '3 Free Projects (vs 2 on Supabase)',
-                  '14-Day Inactivity Pause (2x longer than Supabase)',
+                  '3 Free Projects Included',
+                  '14-Day Inactivity Window',
                   '500 MB Postgres + 1 GB Storage',
                   '50,000 Monthly Active Users + AI MCP',
                 ],
               },
               {
-                name: 'Pro Plan (Save $6)',
+                name: 'Pro Plan',
                 price: '$19',
-                sub: '/month (vs $25 elsewhere)',
+                sub: '/month · Best Market Value',
                 highlight: true,
                 features: [
                   'Unlimited Projects & Never Pauses',
                   '8 GB Postgres + 100 GB Storage',
-                  '100,000 MAU + 1-Device Anti-Piracy Lock',
-                  'Daily Backups & Priority Claude / GPT / Gemini Copilot',
+                  '100,000 MAU + 1-Device Content Lock',
+                  'Daily Backups & Priority AI Copilot',
                 ],
               },
               {
@@ -650,7 +660,7 @@ export default function StorefrontPage() {
                 sub: '/month',
                 highlight: false,
                 features: [
-                  'Dedicated Hostinger / VPS / AWS Cluster',
+                  'Dedicated VPS / Cloud Cluster',
                   '100 GB+ DB & 1 TB+ Storage',
                   'White-Label Studio & Custom Domain',
                   '24/7 Priority Engineering Support',
@@ -660,21 +670,19 @@ export default function StorefrontPage() {
               <div
                 key={tier.name}
                 className={`flex flex-col justify-between rounded-2xl border p-6 ${
-                  tier.highlight
-                    ? 'border-emerald-400/50 bg-gradient-to-b from-emerald-500/15 to-[#0d1221] shadow-xl shadow-emerald-500/10'
-                    : 'border-white/10 bg-[#0d1221]'
+                  tier.highlight ? `${t.surface} ring-1 ring-[#244D40]/40 shadow-md` : t.surface
                 }`}
               >
                 <div>
-                  <div className="text-sm font-bold text-white">{tier.name}</div>
-                  <div className="mt-2 flex items-baseline gap-1">
-                    <span className="text-4xl font-extrabold text-emerald-400">{tier.price}</span>
-                    <span className="text-xs text-zinc-400">{tier.sub}</span>
+                  <div className="text-sm font-semibold">{tier.name}</div>
+                  <div className="mt-2 flex items-baseline gap-1.5">
+                    <span className={`font-serif text-4xl ${t.accentText}`}>{tier.price}</span>
+                    <span className={`text-xs ${t.muted}`}>{tier.sub}</span>
                   </div>
-                  <ul className="mt-5 space-y-2 text-xs text-zinc-300">
+                  <ul className="mt-5 space-y-2 text-xs">
                     {tier.features.map((f) => (
                       <li key={f} className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                        <CheckCircle2 className={`h-4 w-4 shrink-0 ${t.accentText}`} />
                         <span>{f}</span>
                       </li>
                     ))}
@@ -682,10 +690,8 @@ export default function StorefrontPage() {
                 </div>
                 <Link
                   href="/dashboard"
-                  className={`mt-6 block rounded-xl py-2.5 text-center text-xs font-bold transition ${
-                    tier.highlight
-                      ? 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
-                      : 'border border-white/15 bg-white/5 text-white hover:bg-white/10'
+                  className={`mt-6 block rounded-xl py-2.5 text-center text-xs font-semibold transition ${
+                    tier.highlight ? t.accentBg : `border ${t.pillIdle}`
                   }`}
                 >
                   Launch {tier.name}
@@ -697,7 +703,7 @@ export default function StorefrontPage() {
       </section>
 
       {/* Footer (Hold © for 5 seconds to open Admin) */}
-      <footer className="border-t border-white/10 bg-[#06080f] py-8 text-xs text-zinc-400">
+      <footer className={`border-t py-8 text-xs ${t.border} ${t.muted}`}>
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-6 sm:flex-row">
           <span
             onMouseDown={startCopyrightHold}
@@ -716,15 +722,15 @@ export default function StorefrontPage() {
 
       {/* Cart + Locked UPI QR / PayID Checkout Drawer */}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm">
-          <div className="flex h-full w-full max-w-md flex-col border-l border-white/15 bg-[#0c101d] p-6">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-              <h3 className="text-lg font-bold text-white">
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm">
+          <div className={`flex h-full w-full max-w-md flex-col border-l p-6 ${t.surface}`}>
+            <div className={`flex items-center justify-between border-b pb-4 ${t.border}`}>
+              <h3 className="font-serif text-xl">
                 {pendingOrder ? 'Complete Bank Payment' : `Your Order (${currency})`}
               </h3>
               <button
                 onClick={() => setCartOpen(false)}
-                className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                className={`rounded-lg p-1.5 ${t.muted}`}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -734,7 +740,7 @@ export default function StorefrontPage() {
               {!pendingOrder ? (
                 <>
                   {cart.length === 0 ? (
-                    <div className="py-12 text-center text-sm text-zinc-500">
+                    <div className={`py-12 text-center text-sm ${t.muted}`}>
                       Your cart is empty. Select a service to begin.
                     </div>
                   ) : (
@@ -742,20 +748,18 @@ export default function StorefrontPage() {
                       {cart.map((item) => (
                         <div
                           key={item.product.id}
-                          className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 p-3"
+                          className={`flex items-center justify-between rounded-xl border p-3 ${t.subtleSurface}`}
                         >
                           <div>
-                            <div className="text-sm font-semibold text-white">
-                              {item.product.name}
-                            </div>
-                            <div className="text-xs text-zinc-400">
+                            <div className="text-sm font-semibold">{item.product.name}</div>
+                            <div className={`text-xs ${t.muted}`}>
                               {formatPrice(getUnitPrice(item.product), currency)} &times;{' '}
                               {item.quantity}
                             </div>
                           </div>
                           <button
                             onClick={() => removeFromCart(item.product.id)}
-                            className="rounded p-1.5 text-zinc-400 hover:bg-white/10 hover:text-rose-400"
+                            className="rounded p-1.5 text-rose-500 hover:bg-rose-500/10"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -763,7 +767,7 @@ export default function StorefrontPage() {
                       ))}
 
                       <form onSubmit={handleCreateOrder} className="mt-5 space-y-3">
-                        <div className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                        <div className="text-xs font-semibold uppercase tracking-wider">
                           Customer Details
                         </div>
                         <input
@@ -771,7 +775,7 @@ export default function StorefrontPage() {
                           placeholder="Full Name"
                           value={customerName}
                           onChange={(e) => setCustomerName(e.target.value)}
-                          className="w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                          className={`w-full rounded-lg border px-3 py-2 text-sm outline-none ${t.input}`}
                         />
                         <input
                           required
@@ -779,39 +783,39 @@ export default function StorefrontPage() {
                           placeholder="Email Address (for receipt)"
                           value={customerEmail}
                           onChange={(e) => setCustomerEmail(e.target.value)}
-                          className="w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                          className={`w-full rounded-lg border px-3 py-2 text-sm outline-none ${t.input}`}
                         />
                         <input
                           placeholder="Phone / WhatsApp (optional)"
                           value={customerPhone}
                           onChange={(e) => setCustomerPhone(e.target.value)}
-                          className="w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                          className={`w-full rounded-lg border px-3 py-2 text-sm outline-none ${t.input}`}
                         />
                         <textarea
                           placeholder="Domain name or project notes (optional)"
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
                           rows={2}
-                          className="w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none focus:border-cyan-400"
+                          className={`w-full rounded-lg border px-3 py-2 text-sm outline-none ${t.input}`}
                         />
 
                         {checkoutError && (
-                          <div className="rounded-lg bg-rose-500/15 p-2.5 text-xs text-rose-300">
+                          <div className="rounded-lg bg-rose-500/15 p-2.5 text-xs text-rose-500">
                             {checkoutError}
                           </div>
                         )}
 
-                        <div className="border-t border-white/10 pt-4">
+                        <div className={`border-t pt-4 ${t.border}`}>
                           <div className="mb-3 flex items-center justify-between text-sm">
-                            <span className="text-zinc-400">Total ({currency})</span>
-                            <span className="text-xl font-extrabold text-white">
+                            <span className={t.muted}>Total ({currency})</span>
+                            <span className="text-xl font-bold">
                               {formatPrice(cartTotal, currency)}
                             </span>
                           </div>
                           <button
                             type="submit"
                             disabled={checkoutLoading}
-                            className="w-full rounded-xl bg-gradient-to-r from-violet-500 via-fuchsia-500 to-cyan-500 py-3 text-sm font-bold text-white shadow-lg"
+                            className={`w-full rounded-xl py-3 text-sm font-semibold ${t.accentBg}`}
                           >
                             {checkoutLoading
                               ? 'Generating Locked Payment...'
@@ -826,8 +830,10 @@ export default function StorefrontPage() {
                 </>
               ) : (
                 <form onSubmit={handleConfirmPayment} className="space-y-4">
-                  <div className="flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                    <Lock className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <div
+                    className={`flex items-center gap-2 rounded-xl border p-3 text-xs ${t.subtleSurface}`}
+                  >
+                    <Lock className={`h-4 w-4 shrink-0 ${t.accentText}`} />
                     <span>
                       Locked payment for <strong>{pendingOrder.orderNumber}</strong> &mdash;{' '}
                       <strong>{formatPrice(pendingOrder.totalAmount, pendingOrder.currency)}</strong>
@@ -835,8 +841,10 @@ export default function StorefrontPage() {
                   </div>
 
                   {pendingOrder.paymentMethod === 'upi_qr' ? (
-                    <div className="space-y-3 rounded-2xl border border-white/15 bg-[#080a12] p-4 text-center">
-                      <div className="text-xs font-bold uppercase tracking-wider text-cyan-300">
+                    <div
+                      className={`space-y-3 rounded-2xl border p-4 text-center ${t.subtleSurface}`}
+                    >
+                      <div className="text-xs font-semibold uppercase tracking-wider">
                         Scan &amp; Pay with Any UPI App (India)
                       </div>
                       {qrDataUrl && (
@@ -846,14 +854,13 @@ export default function StorefrontPage() {
                           className="mx-auto rounded-xl bg-white p-2"
                         />
                       )}
-                      <div className="rounded-lg bg-white/5 p-2.5 text-left text-xs">
-                        <div className="text-zinc-400">Synced UPI ID (Locked)</div>
-                        <div className="flex items-center justify-between font-mono font-bold text-emerald-300">
+                      <div className={`rounded-lg border p-2.5 text-left text-xs ${t.surface}`}>
+                        <div className={t.muted}>Synced UPI ID (Locked)</div>
+                        <div className="flex items-center justify-between font-mono font-semibold">
                           <span>{pendingOrder.upiId}</span>
                           <button
                             type="button"
                             onClick={() => navigator.clipboard.writeText(pendingOrder.upiId ?? '')}
-                            className="text-zinc-400 hover:text-white"
                           >
                             <Copy className="h-3.5 w-3.5" />
                           </button>
@@ -861,34 +868,33 @@ export default function StorefrontPage() {
                       </div>
                       <a
                         href={pendingOrder.lockedPaymentUri}
-                        className="inline-block w-full rounded-lg bg-emerald-500/20 py-2 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/30"
+                        className={`inline-block w-full rounded-lg py-2 text-xs font-semibold ${t.accentBg}`}
                       >
                         Open UPI App Directly
                       </a>
                     </div>
                   ) : (
-                    <div className="space-y-3 rounded-2xl border border-white/15 bg-[#080a12] p-4 text-xs">
-                      <div className="font-bold uppercase tracking-wider text-cyan-300">
+                    <div className={`space-y-3 rounded-2xl border p-4 text-xs ${t.subtleSurface}`}>
+                      <div className="font-semibold uppercase tracking-wider">
                         PayID Bank Transfer (Any Australian Bank)
                       </div>
-                      <div className="rounded-lg bg-white/5 p-3">
-                        <div className="text-zinc-400">PayID ({pendingOrder.payidType})</div>
-                        <div className="mt-1 flex items-center justify-between font-mono text-sm font-bold text-cyan-300">
+                      <div className={`rounded-lg border p-3 ${t.surface}`}>
+                        <div className={t.muted}>PayID ({pendingOrder.payidType})</div>
+                        <div className="mt-1 flex items-center justify-between font-mono text-sm font-semibold">
                           <span>{pendingOrder.payidValue}</span>
                           <button
                             type="button"
                             onClick={() =>
                               navigator.clipboard.writeText(pendingOrder.payidValue ?? '')
                             }
-                            className="text-zinc-400 hover:text-white"
                           >
                             <Copy className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       </div>
-                      <div className="rounded-lg bg-white/5 p-3">
-                        <div className="text-zinc-400">Exact Amount &amp; Reference</div>
-                        <div className="mt-1 font-mono font-bold text-white">
+                      <div className={`rounded-lg border p-3 ${t.surface}`}>
+                        <div className={t.muted}>Exact Amount &amp; Reference</div>
+                        <div className="mt-1 font-mono font-semibold">
                           {formatPrice(pendingOrder.totalAmount, 'AUD')} &mdash; Ref:{' '}
                           {pendingOrder.orderNumber}
                         </div>
@@ -897,7 +903,7 @@ export default function StorefrontPage() {
                   )}
 
                   <div>
-                    <label className="block text-xs font-semibold text-zinc-300">
+                    <label className="block text-xs font-semibold">
                       {pendingOrder.paymentMethod === 'upi_qr'
                         ? 'Enter UPI UTR / Transaction ID'
                         : 'Enter PayID Transfer Reference'}
@@ -912,12 +918,12 @@ export default function StorefrontPage() {
                       }
                       value={paymentReference}
                       onChange={(e) => setPaymentReference(e.target.value)}
-                      className="mt-1.5 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none focus:border-emerald-400"
+                      className={`mt-1.5 w-full rounded-lg border px-3 py-2 text-sm outline-none ${t.input}`}
                     />
                   </div>
 
                   {checkoutError && (
-                    <div className="rounded-lg bg-rose-500/15 p-2.5 text-xs text-rose-300">
+                    <div className="rounded-lg bg-rose-500/15 p-2.5 text-xs text-rose-500">
                       {checkoutError}
                     </div>
                   )}
@@ -925,7 +931,7 @@ export default function StorefrontPage() {
                   <button
                     type="submit"
                     disabled={checkoutLoading}
-                    className="w-full rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 py-3 text-sm font-bold text-zinc-950"
+                    className={`w-full rounded-xl py-3 text-sm font-semibold ${t.accentBg}`}
                   >
                     {checkoutLoading ? 'Confirming...' : 'Confirm Payment & Generate Receipt'}
                   </button>
@@ -938,52 +944,43 @@ export default function StorefrontPage() {
 
       {/* Branded Official Receipt Modal */}
       {receipt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0d1221] p-6 shadow-2xl">
-            <div className="flex items-start justify-between border-b border-white/10 pb-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm">
+          <div className={`w-full max-w-lg rounded-2xl border p-6 shadow-2xl ${t.surface}`}>
+            <div className={`flex items-start justify-between border-b pb-4 ${t.border}`}>
               <div>
-                <div className="flex items-center gap-2">
-                  <Cloud className="h-5 w-5 text-cyan-400" />
-                  <span className="text-lg font-extrabold text-white">{receipt.brandName}</span>
-                </div>
-                <p className="mt-0.5 text-xs text-zinc-400">Official Payment Receipt</p>
+                <div className="font-serif text-2xl">{receipt.brandName}</div>
+                <p className={`mt-0.5 text-xs ${t.muted}`}>Official Payment Receipt</p>
               </div>
-              <button
-                onClick={() => setReceipt(null)}
-                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
-              >
+              <button onClick={() => setReceipt(null)} className={`rounded-lg p-1 ${t.muted}`}>
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
               <div>
-                <div className="text-zinc-500">Order Number</div>
-                <div className="font-mono font-bold text-white">{receipt.orderNumber}</div>
+                <div className={t.muted}>Order Number</div>
+                <div className="font-mono font-bold">{receipt.orderNumber}</div>
               </div>
               <div>
-                <div className="text-zinc-500">Payment Reference / UTR</div>
-                <div className="font-mono text-cyan-300">{receipt.paymentReference}</div>
+                <div className={t.muted}>Payment Reference / UTR</div>
+                <div className="font-mono">{receipt.paymentReference}</div>
               </div>
               <div>
-                <div className="text-zinc-500">Billed To</div>
-                <div className="text-white">{receipt.customerName}</div>
-                <div className="text-zinc-400">{receipt.customerEmail}</div>
+                <div className={t.muted}>Billed To</div>
+                <div className="font-semibold">{receipt.customerName}</div>
+                <div className={t.muted}>{receipt.customerEmail}</div>
               </div>
               <div>
-                <div className="text-zinc-500">Status</div>
-                <span className="inline-block rounded bg-emerald-500/20 px-2 py-0.5 font-bold uppercase text-emerald-300">
+                <div className={t.muted}>Status</div>
+                <span className={`inline-block font-semibold uppercase ${t.accentText}`}>
                   {receipt.status.replace('_', ' ')}
                 </span>
               </div>
             </div>
 
-            <div className="mt-5 rounded-xl border border-white/10 bg-[#080a12] p-3">
+            <div className={`mt-5 rounded-xl border p-3 ${t.subtleSurface}`}>
               {receipt.items.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between py-1.5 text-xs text-zinc-200"
-                >
+                <div key={idx} className="flex items-center justify-between py-1.5 text-xs">
                   <span>
                     {item.name} &times; {item.quantity}
                   </span>
@@ -992,19 +989,21 @@ export default function StorefrontPage() {
                   </span>
                 </div>
               ))}
-              <div className="mt-2 flex items-center justify-between border-t border-white/10 pt-2 text-sm font-extrabold text-white">
+              <div
+                className={`mt-2 flex items-center justify-between border-t pt-2 text-sm font-bold ${t.border}`}
+              >
                 <span>Total ({receipt.currency})</span>
                 <span>{formatPrice(receipt.totalAmount, receipt.currency)}</span>
               </div>
             </div>
 
             <div className="mt-5 flex items-center justify-between">
-              <span className="text-[11px] text-zinc-400">
+              <span className={`text-[11px] ${t.muted}`}>
                 Issued by {receipt.brandName} ({receipt.supportEmail})
               </span>
               <button
                 onClick={() => window.print()}
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+                className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${t.pillIdle}`}
               >
                 <Printer className="h-3.5 w-3.5" />
                 Print Receipt
@@ -1017,8 +1016,10 @@ export default function StorefrontPage() {
       {/* Floating AI Support Assistant */}
       <div className="fixed bottom-5 right-5 z-40">
         {chatOpen ? (
-          <div className="flex h-96 w-80 flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0d1221] shadow-2xl">
-            <div className="flex items-center justify-between bg-gradient-to-r from-violet-600 to-cyan-500 px-4 py-3 text-xs font-bold text-white">
+          <div
+            className={`flex h-96 w-80 flex-col overflow-hidden rounded-2xl border shadow-2xl ${t.surface}`}
+          >
+            <div className={`flex items-center justify-between px-4 py-3 text-xs font-semibold ${t.accentBg}`}>
               <span>{settings.brandName} AI Assistant</span>
               <button onClick={() => setChatOpen(false)}>
                 <X className="h-4 w-4" />
@@ -1029,27 +1030,22 @@ export default function StorefrontPage() {
                 <div
                   key={i}
                   className={`rounded-xl px-3 py-2 whitespace-pre-wrap ${
-                    m.role === 'user'
-                      ? 'ml-6 bg-violet-500/25 text-white'
-                      : 'mr-6 bg-white/10 text-zinc-200'
+                    m.role === 'user' ? `ml-6 ${t.accentBg}` : `mr-6 border ${t.subtleSurface}`
                   }`}
                 >
                   {m.text}
                 </div>
               ))}
-              {chatLoading && <div className="text-zinc-400">Thinking...</div>}
+              {chatLoading && <div className={t.muted}>Thinking...</div>}
             </div>
-            <form onSubmit={handleSendChat} className="flex gap-2 border-t border-white/10 p-2.5">
+            <form onSubmit={handleSendChat} className={`flex gap-2 border-t p-2.5 ${t.border}`}>
               <input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask about hosting, ERP..."
-                className="flex-1 rounded-lg border border-white/15 bg-[#080a12] px-2.5 py-1.5 text-xs text-white outline-none"
+                placeholder="Ask about VibeCoder, hosting..."
+                className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs outline-none ${t.input}`}
               />
-              <button
-                type="submit"
-                className="rounded-lg bg-cyan-400 px-2.5 py-1.5 text-zinc-950"
-              >
+              <button type="submit" className={`rounded-lg px-2.5 py-1.5 ${t.accentBg}`}>
                 <Send className="h-3.5 w-3.5" />
               </button>
             </form>
@@ -1057,7 +1053,7 @@ export default function StorefrontPage() {
         ) : (
           <button
             onClick={() => setChatOpen(true)}
-            className="flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-cyan-500 px-4 py-3 text-xs font-bold text-white shadow-xl shadow-violet-500/30 hover:opacity-95"
+            className={`flex items-center gap-2 rounded-full px-4 py-3 text-xs font-semibold shadow-lg transition ${t.accentBg}`}
           >
             <MessageCircle className="h-4 w-4" />
             <span>AI Support</span>

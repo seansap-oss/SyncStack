@@ -202,7 +202,7 @@ export function registerDeveloperRoutes(
     );
     if ((countRes.rows[0]?.c ?? 0) >= limit.maxProjects) {
       return reply.code(402).send({
-        error: `Free plan allows up to ${limit.maxProjects} projects (with 14-day inactivity pause). Upgrade to Stackwire Pro ($19/mo) for more projects & never-pause.`,
+        error: `Free plan allows up to ${limit.maxProjects} projects (with 14-day inactivity pause). Upgrade to Stackwire Pro ($19/mo) for unlimited projects & never-pause.`,
       });
     }
 

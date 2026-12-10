@@ -254,7 +254,7 @@ export default function DeveloperDashboardPage() {
             <div>
               <h1 className="text-lg font-bold text-white">Stackwire Cloud</h1>
               <p className="text-xs text-zinc-400">
-                Free ($0 &middot; 3 projects &middot; 14d pause) or Pro ($19/mo &mdash; $6 cheaper than $25 Supabase)
+                Free ($0 &middot; 3 projects &middot; 14d pause) or Pro ($19/mo &mdash; competitive market pricing)
               </p>
             </div>
           </div>
@@ -725,18 +725,18 @@ await db.realtime.publish('batch-2026', 'chat', { text: 'Hello!' });`}
                         name: 'Free Starter',
                         price: '$0/mo',
                         features: [
-                          '3 Projects Free (vs 2 on Supabase)',
-                          '14-Day Pause (2x longer than Supabase)',
+                          '3 Projects Free (Generous Starter Quota)',
+                          '14-Day Inactivity Window',
                           '500 MB DB + 1 GB Storage',
                           'Auth, REST, Realtime & AI MCP',
                         ],
                       },
                       {
                         id: 'pro',
-                        name: 'Pro Plan (Save $6)',
+                        name: 'Pro Plan (Best Value)',
                         price: '$19/mo',
                         features: [
-                          '$6 cheaper than $25 Supabase Pro',
+                          'Competitive Market Pricing — Built for Scale',
                           'Unlimited Projects & Never Pauses',
                           '8 GB DB + 100 GB Storage + 100k MAU',
                           '1-Device Lock, Backups & Priority AI',

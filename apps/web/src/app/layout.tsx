@@ -2,15 +2,23 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Stackwire — All-in-One Cloud Backend, Hosting, Domains & Software',
+  title: 'Stackwire — Calm, AI-Native Cloud Backend, Hosting & Software',
   description:
-    'Stackwire Cloud: Never-pausing Postgres BaaS, Auth, Storage, AI Copilot, plus Domains, NVMe Hosting, DNS, Web Design & ERP.',
+    'Stackwire: Built for VibeCoders and AI-native teams. Postgres BaaS, Auth, Storage, MCP, plus Domains, Hosting, DNS & Custom Software.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
-      <body className="min-h-screen bg-[#080a12] text-zinc-100 antialiased">{children}</body>
+    <html lang="en">
+      <head>
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+        />
+      </head>
+      <body className="min-h-screen bg-[#F6F4EF] text-[#1C1B18] antialiased font-sans">
+        {children}
+      </body>
     </html>
   );
 }
