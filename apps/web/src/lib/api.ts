@@ -18,6 +18,10 @@ export interface StoreSettings {
   aiProvider?: 'anthropic' | 'openai' | 'gemini';
   aiModel?: string;
   hasAiKey?: boolean;
+  footerText?: string;
+  googleOAuthEnabled?: boolean;
+  googleClientId?: string;
+  hasGoogleSecret?: boolean;
 }
 
 export interface Product {

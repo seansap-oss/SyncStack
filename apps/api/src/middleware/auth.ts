@@ -39,11 +39,28 @@ function extractBearerJwt(request: FastifyRequest): string | undefined {
 }
 
 export function createAuthMiddleware(db: DbClient, config: AppConfig) {
+  const failedAdminAttempts = new Map<string, { count: number; lockedUntil: number }>();
+
   async function requireAdminSecret(request: FastifyRequest, reply: FastifyReply) {
+    const ip = request.ip ?? 'unknown';
+    const now = Date.now();
+    const record = failedAdminAttempts.get(ip);
+    if (record && record.lockedUntil > now) {
+      return reply.code(429).send({
+        error: 'Too many failed admin login attempts. Please wait 5 minutes and try again.',
+      });
+    }
+
     const secret = request.headers['x-admin-secret'];
     if (typeof secret !== 'string' || !safeEqualString(secret, config.adminSecret)) {
+      const nextCount = (record?.count ?? 0) + 1;
+      failedAdminAttempts.set(ip, {
+        count: nextCount,
+        lockedUntil: nextCount >= 10 ? now + 5 * 60_000 : 0,
+      });
       return reply.code(401).send({ error: 'Unauthorized: invalid or missing x-admin-secret' });
     }
+    failedAdminAttempts.delete(ip);
   }
 
   async function requireProjectKey(request: FastifyRequest, reply: FastifyReply) {

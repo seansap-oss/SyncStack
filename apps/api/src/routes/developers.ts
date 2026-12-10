@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
@@ -271,5 +271,105 @@ export function registerDeveloperRoutes(
       planTier,
       limits: PLAN_LIMITS[planTier] ?? PLAN_LIMITS.pro,
     });
+  });
+
+  app.get('/v1/dev/orders', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const res = await db.query(
+      `SELECT id, order_number, items, total_amount, currency, status, payment_method, payment_reference, receipt_brand_name, created_at
+       FROM _msb_orders
+       WHERE LOWER(customer_email) = $1
+       ORDER BY created_at DESC`,
+      [dev.email.toLowerCase()]
+    );
+    return reply.send({ orders: res.rows });
+  });
+
+  app.get('/v1/dev/google', async (request, reply) => {
+    const { redirectTo = '' } = (request.query ?? {}) as { redirectTo?: string };
+    const sRes = await db.query<{ google_client_id: string }>(
+      `SELECT google_client_id FROM _msb_site_settings WHERE id = 1`
+    );
+    const clientId = process.env.GOOGLE_CLIENT_ID || sRes.rows[0]?.google_client_id || '';
+    if (!clientId) {
+      return reply.code(400).send({
+        error: 'Google OAuth Client ID is not configured yet. Add it in Admin Settings.',
+      });
+    }
+    const callbackUrl = `${request.protocol}://${request.hostname}/v1/dev/google/callback`;
+    const state = Buffer.from(JSON.stringify({ redirectTo })).toString('base64url');
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.searchParams.set('client_id', clientId);
+    url.searchParams.set('redirect_uri', callbackUrl);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', 'openid email profile');
+    url.searchParams.set('state', state);
+    return reply.redirect(url.toString());
+  });
+
+  app.get('/v1/dev/google/callback', async (request, reply) => {
+    const { code = '', state = '' } = (request.query ?? {}) as { code?: string; state?: string };
+    if (!code) return reply.code(400).send({ error: 'Missing Google OAuth code' });
+
+    let redirectTo = '';
+    try {
+      redirectTo = (JSON.parse(Buffer.from(state, 'base64url').toString('utf8')) as any).redirectTo ?? '';
+    } catch {
+      // ignore
+    }
+
+    const sRes = await db.query<{ google_client_id: string; google_client_secret: string }>(
+      `SELECT google_client_id, google_client_secret FROM _msb_site_settings WHERE id = 1`
+    );
+    const clientId = process.env.GOOGLE_CLIENT_ID || sRes.rows[0]?.google_client_id || '';
+    const clientSecret =
+      process.env.GOOGLE_CLIENT_SECRET || sRes.rows[0]?.google_client_secret || '';
+    const callbackUrl = `${request.protocol}://${request.hostname}/v1/dev/google/callback`;
+
+    const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: callbackUrl,
+        grant_type: 'authorization_code',
+      }),
+    });
+    if (!tokenResp.ok) return reply.code(401).send({ error: 'Google token exchange failed' });
+    const tokenJson = (await tokenResp.json()) as { id_token?: string };
+    const infoResp = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(
+        tokenJson.id_token ?? ''
+      )}`
+    );
+    if (!infoResp.ok) return reply.code(401).send({ error: 'Google ID token invalid' });
+    const profile = (await infoResp.json()) as { email?: string; name?: string };
+    if (!profile.email) return reply.code(400).send({ error: 'Google account missing email' });
+
+    const email = profile.email.toLowerCase().trim();
+    const existing = await db.query<DevRow>(`SELECT * FROM _msb_developers WHERE email = $1 LIMIT 1`, [
+      email,
+    ]);
+    let dev = existing.rows[0];
+    if (!dev) {
+      const inserted = await db.query<DevRow>(
+        `INSERT INTO _msb_developers (id, email, password_hash, full_name, plan_tier)
+         VALUES ($1, $2, $3, $4, 'free')
+         RETURNING *`,
+        [randomUUID(), email, hashPassword(randomBytes(24).toString('hex')), profile.name ?? '']
+      );
+      dev = inserted.rows[0];
+    }
+
+    const token = signDevToken(dev);
+    if (redirectTo) {
+      const dest = new URL(redirectTo);
+      dest.searchParams.set('devToken', token);
+      return reply.redirect(dest.toString());
+    }
+    return reply.send({ developer: sanitizeDev(dev), token });
   });
 }

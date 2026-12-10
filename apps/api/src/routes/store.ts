@@ -21,6 +21,7 @@ interface SettingsRow {
   ai_api_key: string;
   google_client_id: string;
   google_client_secret: string;
+  footer_text: string;
 }
 
 interface ProductRow {
@@ -79,6 +80,7 @@ const updateSettingsSchema = z.object({
   aiApiKey: z.string().max(300).optional(),
   googleClientId: z.string().max(250).optional(),
   googleClientSecret: z.string().max(250).optional(),
+  footerText: z.string().max(200).optional(),
 });
 
 const productCreateSchema = z.object({
@@ -147,6 +149,8 @@ function formatSettings(s: SettingsRow, includeAiConfig = false) {
     upiQrImage: s.upi_qr_image,
     payidValue: s.payid_value,
     payidType: s.payid_type,
+    footerText: s.footer_text || 'All rights reserved.',
+    googleOAuthEnabled: Boolean(process.env.GOOGLE_CLIENT_ID || s.google_client_id),
     ...(includeAiConfig
       ? {
           aiProvider: s.ai_provider || 'gemini',
@@ -406,6 +410,7 @@ export function registerStoreRoutes(
            ai_api_key = $14,
            google_client_id = $15,
            google_client_secret = $16,
+           footer_text = $17,
            updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
@@ -428,6 +433,7 @@ export function registerStoreRoutes(
         d.googleClientSecret && d.googleClientSecret.trim() !== ''
           ? d.googleClientSecret.trim()
           : current.google_client_secret,
+        d.footerText ?? current.footer_text,
       ]
     );
     return reply.send({ settings: formatSettings(res.rows[0], true) });

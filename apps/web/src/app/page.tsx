@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import QRCode from 'qrcode';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
@@ -70,6 +71,22 @@ const CATEGORY_GRADIENT: Record<string, string> = {
 };
 
 export default function StorefrontPage() {
+  const router = useRouter();
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function startCopyrightHold() {
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = setTimeout(() => {
+      router.push('/studio');
+    }, 5000);
+  }
+
+  function cancelCopyrightHold() {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }
   const [settings, setSettings] = useState<StoreSettings>({
     brandName: 'NexaCloud IT',
     heroTitle: 'All-in-One Cloud, Hosting, Software & Digital Growth',
@@ -342,16 +359,9 @@ export default function StorefrontPage() {
 
             <Link
               href="/dashboard"
-              className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20"
+              className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20"
             >
-              Developer Cloud
-            </Link>
-
-            <Link
-              href="/studio"
-              className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-violet-400/50 hover:text-white"
-            >
-              Admin
+              Client Sign In / Cloud
             </Link>
 
             <button
@@ -686,11 +696,19 @@ export default function StorefrontPage() {
         </div>
       </section>
 
-      {/* Footer */}
+      {/* Footer (Hold © for 5 seconds to open Admin) */}
       <footer className="border-t border-white/10 bg-[#06080f] py-8 text-xs text-zinc-400">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-6 sm:flex-row">
-          <span>
-            &copy; {new Date().getFullYear()} {settings.brandName}. All rights reserved.
+          <span
+            onMouseDown={startCopyrightHold}
+            onMouseUp={cancelCopyrightHold}
+            onMouseLeave={cancelCopyrightHold}
+            onTouchStart={startCopyrightHold}
+            onTouchEnd={cancelCopyrightHold}
+            className="select-none cursor-default"
+          >
+            &copy; {new Date().getFullYear()} {settings.brandName}.{' '}
+            {settings.footerText ?? 'All rights reserved.'}
           </span>
           <span>Support: {settings.supportEmail}</span>
         </div>

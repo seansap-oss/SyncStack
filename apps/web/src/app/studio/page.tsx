@@ -113,6 +113,10 @@ export default function StudioPage() {
   const [upiId, setUpiId] = useState('');
   const [payidType, setPayidType] = useState<'Email' | 'Phone' | 'ABN'>('Email');
   const [payidValue, setPayidValue] = useState('');
+  const [footerText, setFooterText] = useState('All rights reserved.');
+  const [googleClientId, setGoogleClientId] = useState('');
+  const [googleClientSecret, setGoogleClientSecret] = useState('');
+  const [hasGoogleSecret, setHasGoogleSecret] = useState(false);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<OrderInfo[]>([]);
@@ -195,6 +199,9 @@ export default function StudioPage() {
       if (s.aiProvider) setAiProvider(s.aiProvider);
       if (s.aiModel) setAiModel(s.aiModel);
       setHasAiKey(Boolean(s.hasAiKey));
+      if (s.footerText) setFooterText(s.footerText);
+      if (s.googleClientId) setGoogleClientId(s.googleClientId);
+      setHasGoogleSecret(Boolean(s.hasGoogleSecret));
       setProducts(pRes.products);
       setOrders(oRes.orders);
     } catch (err) {
@@ -290,10 +297,14 @@ export default function StudioPage() {
           upiId,
           payidType,
           payidValue,
+          footerText,
+          googleClientId: googleClientId.trim() || undefined,
+          googleClientSecret: googleClientSecret.trim() || undefined,
         }),
       });
+      setGoogleClientSecret('');
       await loadStoreAdmin();
-      flash('Saved website text, menus, UPI & PayID settings');
+      flash('Saved website text, menus, UPI, PayID, Footer & Google OAuth settings');
     } catch (err) {
       fail(err);
     }
@@ -881,6 +892,40 @@ export default function StudioPage() {
                       className="col-span-2 rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
                     />
                   </div>
+                </div>
+
+                {/* Footer & Google OAuth */}
+                <div>
+                  <label className="text-xs text-zinc-400">
+                    Footer Copyright Text (Hold &copy; 5s on storefront to open Admin)
+                  </label>
+                  <input
+                    value={footerText}
+                    onChange={(e) => setFooterText(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-400">Google OAuth Client ID</label>
+                  <input
+                    placeholder="xxx.apps.googleusercontent.com"
+                    value={googleClientId}
+                    onChange={(e) => setGoogleClientId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-xs text-zinc-400">
+                    Google OAuth Client Secret{' '}
+                    {hasGoogleSecret ? '(Configured — leave blank to keep)' : ''}
+                  </label>
+                  <input
+                    type="password"
+                    placeholder="GOCSPX-..."
+                    value={googleClientSecret}
+                    onChange={(e) => setGoogleClientSecret(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white outline-none"
+                  />
                 </div>
               </div>
 

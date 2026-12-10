@@ -186,6 +186,7 @@ ALTER TABLE _msb_users ADD COLUMN IF NOT EXISTS active_session_id TEXT NOT NULL 
 
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS google_client_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS google_client_secret TEXT NOT NULL DEFAULT '';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS footer_text TEXT NOT NULL DEFAULT 'All rights reserved.';
 
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_title TEXT NOT NULL DEFAULT 'All-in-One Cloud, Hosting, Software & Digital Growth';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_subtitle TEXT NOT NULL DEFAULT 'Register domains, launch NVMe hosting, configure DNS, build custom web & ERP software, and grow with SEO & digital marketing.';

@@ -248,6 +248,16 @@ export class MySuperBaseClient {
       if (json.accessToken) this.accessToken = json.accessToken;
       return json;
     },
+
+    signInWithOAuth: (opts: { provider: 'google'; redirectTo?: string }) => {
+      const url = `${this.cleanUrl}/v1/auth/google?apiKey=${encodeURIComponent(
+        this.apiKey
+      )}&redirectTo=${encodeURIComponent(opts.redirectTo ?? '')}`;
+      if (typeof window !== 'undefined') {
+        window.location.href = url;
+      }
+      return { url };
+    },
   };
 
   realtime = {
@@ -351,3 +361,5 @@ export class MySuperBaseClient {
 export function createClient(url: string, apiKey: string): MySuperBaseClient {
   return new MySuperBaseClient(url, apiKey);
 }
+
+export { MySuperBaseClient as SupabaseClient };

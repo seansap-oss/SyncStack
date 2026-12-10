@@ -94,8 +94,26 @@ export default function DeveloperDashboardPage() {
   const [logs, setLogs] = useState<
     Array<{ id: string; method: string; path: string; status_code: number; duration_ms: number }>
   >([]);
+  const [myOrders, setMyOrders] = useState<
+    Array<{
+      id: string;
+      order_number: string;
+      total_amount: number;
+      currency: string;
+      status: string;
+      receipt_brand_name: string;
+    }>
+  >([]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oauthToken = params.get('devToken');
+    if (oauthToken) {
+      window.localStorage.setItem('msb_dev_token', oauthToken);
+      setToken(oauthToken);
+      window.history.replaceState({}, '', '/dashboard');
+      return;
+    }
     const saved = window.localStorage.getItem('msb_dev_token');
     if (saved) setToken(saved);
   }, []);
@@ -113,12 +131,14 @@ export default function DeveloperDashboardPage() {
   async function loadDashboard() {
     if (!token) return;
     try {
-      const [meRes, projRes] = await Promise.all([
+      const [meRes, projRes, ordRes] = await Promise.all([
         devFetch<{ developer: Developer }>('/v1/dev/me'),
         devFetch<{ projects: DevProject[] }>('/v1/dev/projects'),
+        devFetch<{ orders: typeof myOrders }>('/v1/dev/orders'),
       ]);
       setDev(meRes.developer);
       setProjects(projRes.projects);
+      setMyOrders(ordRes.orders);
       if (projRes.projects.length > 0 && !activeProj) {
         setActiveProj(projRes.projects[0]);
       }
@@ -280,6 +300,21 @@ export default function DeveloperDashboardPage() {
               {authMode === 'signup' ? 'Start Free (No Pause, Unlimited Projects)' : 'Sign In'}
             </button>
           </form>
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-zinc-800" />
+            <span className="mx-3 text-[11px] text-zinc-500">OR</span>
+            <div className="flex-grow border-t border-zinc-800" />
+          </div>
+
+          <a
+            href={`${API_BASE}/v1/dev/google?redirectTo=${encodeURIComponent(
+              typeof window !== 'undefined' ? `${window.location.origin}/dashboard` : ''
+            )}`}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
+          >
+            <span>Continue with Google</span>
+          </a>
 
           <Link href="/" className="block text-center text-xs text-zinc-400 hover:text-white">
             &larr; Back to Storefront
@@ -671,6 +706,34 @@ await db.realtime.publish('batch-2026', 'chat', { text: 'Hello!' });`}
                         </button>
                       </div>
                     ))}
+                  </div>
+
+                  <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5">
+                    <h3 className="mb-3 text-sm font-bold text-white">My Orders &amp; Receipts</h3>
+                    {myOrders.map((o) => (
+                      <div
+                        key={o.id}
+                        className="flex items-center justify-between border-b border-zinc-800/60 py-2 text-xs"
+                      >
+                        <div>
+                          <span className="font-mono font-bold text-white">{o.order_number}</span>{' '}
+                          <span className="text-zinc-400">({o.receipt_brand_name})</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-emerald-400">
+                            {o.currency} {o.total_amount}
+                          </span>
+                          <span className="rounded bg-zinc-800 px-2 py-0.5 uppercase text-zinc-200">
+                            {o.status}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                    {myOrders.length === 0 && (
+                      <div className="text-xs text-zinc-500">
+                        No orders found for {dev.email}.
+                      </div>
+                    )}
                   </div>
 
                   <div className="rounded-xl border border-zinc-800 bg-[#10141c] p-5">

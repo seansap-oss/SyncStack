@@ -740,5 +740,24 @@ describe('My Super Base Phase 1 & 2 API', () => {
     });
     expect(emailReply.statusCode).toBe(200);
     expect(emailReply.json().draft).toBeTruthy();
+
+    // Security headers + SQL system-table isolation + Customer My Orders
+    const secCheck = await app.inject({
+      method: 'POST',
+      url: '/v1/sql',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: { query: 'SELECT * FROM _msb_projects' },
+    });
+    expect(secCheck.statusCode).toBe(403);
+    expect(secCheck.headers['x-content-type-options']).toBe('nosniff');
+    expect(secCheck.headers['x-frame-options']).toBe('DENY');
+
+    const myOrdersRes = await app.inject({
+      method: 'GET',
+      url: '/v1/dev/orders',
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    expect(myOrdersRes.statusCode).toBe(200);
+    expect(Array.isArray(myOrdersRes.json().orders)).toBe(true);
   });
 });

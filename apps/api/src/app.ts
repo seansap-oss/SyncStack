@@ -43,6 +43,15 @@ export async function buildApp(options: BuildAppOptions) {
   await app.register(cors, { origin: true });
   await app.register(websocket);
 
+  // Strict Security Headers
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(self)');
+    return payload;
+  });
+
   // Sliding-window Rate Limiter (300 req/min per IP by default)
   const rateLimitMax = Number(process.env.RATE_LIMIT_MAX ?? 300);
   const ipBuckets = new Map<string, { count: number; resetAt: number }>();
