@@ -8,6 +8,7 @@ import { createAuthMiddleware } from './middleware/auth.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerBackupRoutes } from './routes/backups.js';
+import { registerDeveloperRoutes } from './routes/developers.js';
 import { registerFunctionRoutes } from './routes/functions.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerLogRoutes } from './routes/logs.js';
@@ -65,6 +66,7 @@ export async function buildApp(options: BuildAppOptions) {
 
   registerHealthRoutes(app, db);
   registerProjectRoutes(app, db, auth.requireAdminSecret);
+  registerDeveloperRoutes(app, db, config);
   registerBackupRoutes(app, db, auth.requireAdminSecret);
   registerAuthRoutes(app, db, config, {
     requireProjectKey: auth.requireProjectKey,

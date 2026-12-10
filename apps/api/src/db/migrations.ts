@@ -165,12 +165,22 @@ CREATE TABLE IF NOT EXISTS _msb_realtime_messages (
 
 CREATE INDEX IF NOT EXISTS idx_msb_realtime_channel
   ON _msb_realtime_messages (project_id, channel, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS _msb_developers (
+  id UUID PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  full_name TEXT NOT NULL DEFAULT '',
+  plan_tier TEXT NOT NULL DEFAULT 'free',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 const ALTER_UPGRADE_SQL = `
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS never_pauses BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS single_device_auth BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS developer_id UUID REFERENCES _msb_developers(id) ON DELETE SET NULL;
 
 ALTER TABLE _msb_users ADD COLUMN IF NOT EXISTS active_session_id TEXT NOT NULL DEFAULT '';
 

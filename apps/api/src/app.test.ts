@@ -691,4 +691,54 @@ describe('My Super Base Phase 1 & 2 API', () => {
     expect(exp.json().data.courses).toHaveLength(1);
     expect(exp.json().data.lessons).toHaveLength(2);
   });
+
+  it('supports self-serve developer SaaS signup, $16 pro upgrade, usage metrics, and AI email reply', async () => {
+    const devSignup = await app.inject({
+      method: 'POST',
+      url: '/v1/dev/signup',
+      payload: { email: 'founder@lms.com', password: 'devpass123', fullName: 'Founder' },
+    });
+    expect(devSignup.statusCode).toBe(201);
+    const devToken = devSignup.json().token;
+    expect(devSignup.json().developer.planTier).toBe('free');
+
+    const devProj = await app.inject({
+      method: 'POST',
+      url: '/v1/dev/projects',
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: { name: 'My SaaS LMS' },
+    });
+    expect(devProj.statusCode).toBe(201);
+    const devProjId = devProj.json().project.id;
+
+    const usageRes = await app.inject({
+      method: 'GET',
+      url: `/v1/dev/projects/${devProjId}/usage`,
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    expect(usageRes.statusCode).toBe(200);
+    expect(usageRes.json().limits.priceMonthlyUsd).toBe(0);
+
+    const upg = await app.inject({
+      method: 'POST',
+      url: '/v1/dev/upgrade',
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: { planTier: 'pro' },
+    });
+    expect(upg.statusCode).toBe(200);
+    expect(upg.json().limits.priceMonthlyUsd).toBe(16);
+
+    const emailReply = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/reply-email',
+      headers: { 'x-admin-secret': adminSecret },
+      payload: {
+        toEmail: 'student@example.com',
+        subject: 'UPSC Batch Fees',
+        incomingMessage: 'Can I pay in UPI?',
+      },
+    });
+    expect(emailReply.statusCode).toBe(200);
+    expect(emailReply.json().draft).toBeTruthy();
+  });
 });

@@ -341,10 +341,17 @@ export default function StorefrontPage() {
             </div>
 
             <Link
+              href="/dashboard"
+              className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20"
+            >
+              Developer Cloud
+            </Link>
+
+            <Link
               href="/studio"
               className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-violet-400/50 hover:text-white"
             >
-              Admin &amp; Studio
+              Admin
             </Link>
 
             <button
@@ -582,6 +589,100 @@ export default function StorefrontPage() {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* BaaS SaaS Pricing ($0 Free vs $16/mo Pro) */}
+      <section className="border-t border-white/10 bg-gradient-to-b from-[#0b1020] to-[#080a12] py-16">
+        <div className="mx-auto max-w-7xl px-6">
+          <div className="text-center">
+            <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-300 ring-1 ring-emerald-400/30">
+              My Super Base Cloud SaaS
+            </span>
+            <h2 className="mt-3 text-3xl font-extrabold text-white">
+              Same Developer Experience &mdash; $4 Cheaper on Pro
+            </h2>
+            <p className="mt-2 text-sm text-zinc-400">
+              Postgres, Auth, Storage, Realtime, Edge Functions &amp; AI Copilot. Unlimited projects
+              and zero 7-day auto-pause.
+            </p>
+          </div>
+
+          <div className="mt-10 grid gap-6 lg:grid-cols-3">
+            {[
+              {
+                name: 'Free Forever',
+                price: '$0',
+                sub: '/month',
+                highlight: false,
+                features: [
+                  'Unlimited Projects (vs 2 on Supabase)',
+                  'Never Pauses (No 7-day sleep)',
+                  '500 MB Postgres + 1 GB Storage',
+                  '50,000 Monthly Active Users',
+                ],
+              },
+              {
+                name: 'Pro Plan ($4 Cheaper)',
+                price: '$16',
+                sub: '/month (vs $20+ elsewhere)',
+                highlight: true,
+                features: [
+                  '8 GB Postgres + 100 GB Storage',
+                  '100,000 MAU + 1-Device Anti-Piracy Lock',
+                  'Daily Automated Backups & Logs',
+                  'Priority Claude / GPT-4o / Gemini Copilot',
+                ],
+              },
+              {
+                name: 'Custom / Enterprise',
+                price: '$49+',
+                sub: '/month',
+                highlight: false,
+                features: [
+                  'Dedicated Hostinger / VPS / AWS Cluster',
+                  '100 GB+ DB & 1 TB+ Storage',
+                  'White-Label Studio & Custom Domain',
+                  '24/7 Priority Engineering Support',
+                ],
+              },
+            ].map((tier) => (
+              <div
+                key={tier.name}
+                className={`flex flex-col justify-between rounded-2xl border p-6 ${
+                  tier.highlight
+                    ? 'border-emerald-400/50 bg-gradient-to-b from-emerald-500/15 to-[#0d1221] shadow-xl shadow-emerald-500/10'
+                    : 'border-white/10 bg-[#0d1221]'
+                }`}
+              >
+                <div>
+                  <div className="text-sm font-bold text-white">{tier.name}</div>
+                  <div className="mt-2 flex items-baseline gap-1">
+                    <span className="text-4xl font-extrabold text-emerald-400">{tier.price}</span>
+                    <span className="text-xs text-zinc-400">{tier.sub}</span>
+                  </div>
+                  <ul className="mt-5 space-y-2 text-xs text-zinc-300">
+                    {tier.features.map((f) => (
+                      <li key={f} className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                        <span>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <Link
+                  href="/dashboard"
+                  className={`mt-6 block rounded-xl py-2.5 text-center text-xs font-bold transition ${
+                    tier.highlight
+                      ? 'bg-emerald-400 text-zinc-950 hover:bg-emerald-300'
+                      : 'border border-white/15 bg-white/5 text-white hover:bg-white/10'
+                  }`}
+                >
+                  Launch {tier.name}
+                </Link>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

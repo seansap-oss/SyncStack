@@ -206,4 +206,54 @@ export function registerAiRoutes(
 
     return reply.send({ mode: settings.ai_provider, reply: replyText });
   });
+
+  // AI Email Auto-Reply (drafts & optionally sends via Resend)
+  app.post('/v1/ai/reply-email', { preHandler: requireAdminSecret }, async (request, reply) => {
+    const { toEmail, subject = 'Re: Your Inquiry', incomingMessage = '', send = false } =
+      (request.body ?? {}) as {
+        toEmail?: string;
+        subject?: string;
+        incomingMessage?: string;
+        send?: boolean;
+      };
+    if (!incomingMessage.trim()) {
+      return reply.code(400).send({ error: 'incomingMessage is required' });
+    }
+
+    const sRes = await db.query<AiSettingsRow>(
+      `SELECT brand_name, tagline, support_email, ai_provider, ai_model, ai_api_key FROM _msb_site_settings WHERE id = 1`
+    );
+    const settings = sRes.rows[0];
+    let draft = `Hello,\n\nThank you for contacting ${settings?.brand_name ?? 'NexaCloud IT'}. We have received your message and our team will assist you shortly.\n\nBest regards,\n${settings?.brand_name ?? 'NexaCloud IT'} Support`;
+
+    if (settings?.ai_api_key) {
+      draft = await callLlmProvider({
+        provider: settings.ai_provider,
+        model: settings.ai_model,
+        apiKey: settings.ai_api_key,
+        systemPrompt: `Write a polite, concise customer support email reply on behalf of ${settings.brand_name} (${settings.support_email}).`,
+        userPrompt: `Subject: ${subject}\nCustomer message: ${incomingMessage}`,
+      });
+    }
+
+    let emailSent = false;
+    if (send && toEmail && process.env.RESEND_API_KEY) {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: 'onboarding@resend.dev',
+          to: toEmail,
+          subject,
+          text: draft,
+        }),
+      });
+      emailSent = r.ok;
+    }
+
+    return reply.send({ draft, emailSent });
+  });
 }
