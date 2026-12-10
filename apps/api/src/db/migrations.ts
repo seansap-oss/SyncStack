@@ -118,9 +118,46 @@ CREATE TABLE IF NOT EXISTS _msb_policies (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (project_id, table_name)
 );
+
+CREATE TABLE IF NOT EXISTS _msb_functions (
+  id UUID PRIMARY KEY,
+  project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  slug TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (project_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS _msb_logs (
+  id UUID PRIMARY KEY,
+  project_id UUID REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  status_code INTEGER NOT NULL,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_msb_logs_project_created
+  ON _msb_logs (project_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS _msb_auth_tokens (
+  id UUID PRIMARY KEY,
+  project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES _msb_users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL,
+  token_type TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 const ALTER_UPGRADE_SQL = `
+ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';
+ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS never_pauses BOOLEAN NOT NULL DEFAULT TRUE;
+
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_title TEXT NOT NULL DEFAULT 'All-in-One Cloud, Hosting, Software & Digital Growth';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_subtitle TEXT NOT NULL DEFAULT 'Register domains, launch NVMe hosting, configure DNS, build custom web & ERP software, and grow with SEO & digital marketing.';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS menu_items JSONB NOT NULL DEFAULT '["Domains","IT Hosting","DNS Configuration","Web Design","Software & ERP","SEO & Marketing"]'::jsonb;
@@ -128,6 +165,9 @@ ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS upi_id TEXT NOT NULL DEF
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS upi_qr_image TEXT NOT NULL DEFAULT '';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS payid_value TEXT NOT NULL DEFAULT 'pay@nexacloud.com.au';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS payid_type TEXT NOT NULL DEFAULT 'Email';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS ai_provider TEXT NOT NULL DEFAULT 'gemini';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS ai_model TEXT NOT NULL DEFAULT 'gemini-2.0-flash';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS ai_api_key TEXT NOT NULL DEFAULT '';
 
 ALTER TABLE _msb_products ADD COLUMN IF NOT EXISTS price_aud INTEGER NOT NULL DEFAULT 29;
 ALTER TABLE _msb_products ADD COLUMN IF NOT EXISTS badge TEXT NOT NULL DEFAULT '';

@@ -8,6 +8,12 @@ export interface AppConfig {
   storageDir: string;
   jwtSecret: string;
   adminSecret: string;
+  s3Endpoint: string | undefined;
+  s3Region: string;
+  s3Bucket: string | undefined;
+  s3AccessKeyId: string | undefined;
+  s3SecretAccessKey: string | undefined;
+  resendApiKey: string | undefined;
 }
 
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -20,6 +26,12 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     storageDir: process.env.STORAGE_DIR ?? (isVercel ? '/tmp/storage' : './data/storage'),
     jwtSecret: process.env.JWT_SECRET ?? 'dev-jwt-secret-change-in-production',
     adminSecret: process.env.ADMIN_SECRET ?? 'dev-admin-secret-change-in-production',
+    s3Endpoint: process.env.S3_ENDPOINT || undefined,
+    s3Region: process.env.S3_REGION ?? 'auto',
+    s3Bucket: process.env.S3_BUCKET || undefined,
+    s3AccessKeyId: process.env.S3_ACCESS_KEY_ID || undefined,
+    s3SecretAccessKey: process.env.S3_SECRET_ACCESS_KEY || undefined,
+    resendApiKey: process.env.RESEND_API_KEY || undefined,
     ...overrides,
   };
 }

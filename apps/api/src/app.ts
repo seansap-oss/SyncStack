@@ -5,8 +5,11 @@ import type { AppConfig } from './config.js';
 import { createDbClient, type DbClient } from './db/client.js';
 import { runMigrations } from './db/migrations.js';
 import { createAuthMiddleware } from './middleware/auth.js';
+import { registerAiRoutes } from './routes/ai.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerFunctionRoutes } from './routes/functions.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerLogRoutes } from './routes/logs.js';
 import { registerMcpAndOpenApiRoutes } from './routes/mcp.js';
 import { registerPolicyRoutes } from './routes/policies.js';
 import { registerProjectRoutes } from './routes/projects.js';
@@ -59,6 +62,12 @@ export async function buildApp(options: BuildAppOptions) {
   });
   registerMcpAndOpenApiRoutes(app, db, auth.requireAdminSecret);
   registerStoreRoutes(app, db, auth.requireAdminSecret);
+  registerFunctionRoutes(app, db, {
+    requireProjectKey: auth.requireProjectKey,
+    requireServiceKey: auth.requireServiceKey,
+  });
+  registerAiRoutes(app, db, auth.requireAdminSecret);
+  registerLogRoutes(app, db, auth.requireServiceKey);
 
   app.addHook('onClose', async () => {
     await db.close();

@@ -1,10 +1,10 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join, normalize, resolve } from 'node:path';
+import { normalize } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import type { DbClient } from '../db/client.js';
+import { createStorageDriver } from '../storage/driver.js';
 import { assertValidIdentifier } from '../utils/identifiers.js';
 
 const createBucketSchema = z.object({
@@ -36,14 +36,7 @@ export function registerStorageRoutes(
     requireServiceKey: (req: any, rep: any) => Promise<unknown>;
   }
 ) {
-  function resolveDiskPath(projectId: string, bucketName: string, objectPath: string): string {
-    const base = resolve(config.storageDir, projectId, bucketName);
-    const target = resolve(base, objectPath);
-    if (!target.startsWith(base)) {
-      throw new Error('Path traversal rejected');
-    }
-    return target;
-  }
+  const driver = createStorageDriver(config);
 
   app.post(
     '/v1/storage/buckets',
@@ -129,17 +122,14 @@ export function registerStorageRoutes(
       }
 
       let safePath: string;
-      let diskPath: string;
       try {
         safePath = sanitizeObjectPath(parsed.data.path);
-        diskPath = resolveDiskPath(projectId, bucket, safePath);
       } catch (err: any) {
         return reply.code(400).send({ error: err.message });
       }
 
       const buffer = Buffer.from(parsed.data.contentBase64, 'base64');
-      await mkdir(join(diskPath, '..'), { recursive: true });
-      await writeFile(diskPath, buffer);
+      await driver.putObject(projectId, bucket, safePath, buffer, parsed.data.mimeType);
 
       const id = randomUUID();
       const res = await db.query(
@@ -267,7 +257,6 @@ export function registerStorageRoutes(
         projectId = pubBucket.rows[0].project_id;
       }
 
-      const diskPath = resolveDiskPath(projectId, params.bucket, safePath);
       const objRes = await db.query<{ mime_type: string }>(
         `SELECT mime_type FROM _msb_objects
          WHERE project_id = $1 AND bucket_name = $2 AND object_path = $3 LIMIT 1`,
@@ -277,7 +266,7 @@ export function registerStorageRoutes(
         return reply.code(404).send({ error: 'File not found' });
       }
 
-      const fileBuffer = await readFile(diskPath);
+      const fileBuffer = await driver.getObject(projectId, params.bucket, safePath);
       return reply.header('Content-Type', objRes.rows[0].mime_type).send(fileBuffer);
     }
   );
@@ -290,10 +279,8 @@ export function registerStorageRoutes(
       const projectId = request.project!.id;
 
       let safePath: string;
-      let diskPath: string;
       try {
         safePath = sanitizeObjectPath(params['*']);
-        diskPath = resolveDiskPath(projectId, params.bucket, safePath);
       } catch (err: any) {
         return reply.code(400).send({ error: err.message });
       }
@@ -308,7 +295,7 @@ export function registerStorageRoutes(
         return reply.code(404).send({ error: 'File not found' });
       }
 
-      await rm(diskPath, { force: true });
+      await driver.deleteObject(projectId, params.bucket, safePath);
       return reply.send({ deleted: safePath });
     }
   );

@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   Bot,
   CheckCircle2,
+  Cpu,
   Database,
   FolderOpen,
   KeyRound,
@@ -13,6 +15,7 @@ import {
   RefreshCw,
   Save,
   ShoppingBag,
+  Sparkles,
   Table2,
   Terminal,
   Trash2,
@@ -20,7 +23,7 @@ import {
 } from 'lucide-react';
 import { API_BASE, apiFetch, formatPrice, type CurrencyCode, type Product, type StoreSettings } from '@/lib/api';
 
-type Tab = 'store' | 'projects' | 'tables' | 'sql' | 'users' | 'storage';
+type Tab = 'store' | 'ai' | 'projects' | 'tables' | 'sql' | 'functions' | 'users' | 'storage' | 'logs';
 
 interface Project {
   id: string;
@@ -28,6 +31,8 @@ interface Project {
   slug: string;
   anonKey: string;
   serviceKey: string;
+  planTier?: string;
+  neverPauses?: boolean;
   createdAt: string;
 }
 
@@ -117,6 +122,30 @@ export default function StudioPage() {
   const [newProdPriceInr, setNewProdPriceInr] = useState('999');
   const [newProdDesc, setNewProdDesc] = useState('');
 
+  // Phase 4: AI Copilot, Functions & Logs
+  const [aiProvider, setAiProvider] = useState<'anthropic' | 'openai' | 'gemini'>('gemini');
+  const [aiModel, setAiModel] = useState('gemini-2.0-flash');
+  const [aiApiKey, setAiApiKey] = useState('');
+  const [hasAiKey, setHasAiKey] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState(
+    'Create tables for a Coaching LMS with courses, lessons, and CBT quizzes'
+  );
+  const [aiExecuteSql, setAiExecuteSql] = useState(true);
+  const [aiReply, setAiReply] = useState('');
+
+  const [functionsList, setFunctionsList] = useState<
+    Array<{ id: string; slug: string; description: string; code: string }>
+  >([]);
+  const [fnSlug, setFnSlug] = useState('grade-cbt');
+  const [fnCode, setFnCode] = useState(
+    'const score = (input.answers || []).filter(a => a.correct).length;\nreturn { score, gradedAt: new Date().toISOString() };'
+  );
+  const [fnOutput, setFnOutput] = useState('');
+
+  const [logs, setLogs] = useState<
+    Array<{ id: string; method: string; path: string; status_code: number; duration_ms: number; created_at: string }>
+  >([]);
+
   function flash(msg: string) {
     setErrorMsg('');
     setStatusMsg(msg);
@@ -157,6 +186,9 @@ export default function StudioPage() {
       setUpiId(s.upiId);
       setPayidType(s.payidType);
       setPayidValue(s.payidValue);
+      if (s.aiProvider) setAiProvider(s.aiProvider);
+      if (s.aiModel) setAiModel(s.aiModel);
+      setHasAiKey(Boolean(s.hasAiKey));
       setProducts(pRes.products);
       setOrders(oRes.orders);
     } catch (err) {
@@ -193,17 +225,33 @@ export default function StudioPage() {
 
   async function loadProjectDetails(proj: Project) {
     try {
-      const [tRes, uRes, bRes] = await Promise.all([
+      const [tRes, uRes, bRes, fRes, lRes] = await Promise.all([
         apiFetch<{ tables: TableInfo[] }>('/v1/tables', { apiKey: proj.serviceKey }),
         apiFetch<{ users: Array<{ id: string; email: string; role: string; createdAt: string }> }>(
           '/v1/auth/users',
           { apiKey: proj.serviceKey }
         ),
         apiFetch<{ buckets: BucketInfo[] }>('/v1/storage/buckets', { apiKey: proj.serviceKey }),
+        apiFetch<{ functions: Array<{ id: string; slug: string; description: string; code: string }> }>(
+          '/v1/functions',
+          { apiKey: proj.serviceKey }
+        ),
+        apiFetch<{
+          logs: Array<{
+            id: string;
+            method: string;
+            path: string;
+            status_code: number;
+            duration_ms: number;
+            created_at: string;
+          }>;
+        }>('/v1/logs', { apiKey: proj.serviceKey }),
       ]);
       setTables(tRes.tables);
       setUsers(uRes.users);
       setBuckets(bRes.buckets);
+      setFunctionsList(fRes.functions);
+      setLogs(lRes.logs);
     } catch (err) {
       fail(err);
     }
@@ -445,6 +493,96 @@ export default function StudioPage() {
     reader.readAsDataURL(file);
   }
 
+  async function handleSaveAiConfig(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      await apiFetch('/v1/admin/settings', {
+        method: 'PUT',
+        adminSecret,
+        body: JSON.stringify({
+          aiProvider,
+          aiModel,
+          aiApiKey: aiApiKey.trim() || undefined,
+        }),
+      });
+      setAiApiKey('');
+      await loadStoreAdmin();
+      flash(`Saved ${aiProvider} AI configuration`);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function handleRunAiCopilot(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<{ reply: string; sql: string; executed: boolean }>(
+        '/v1/ai/assist',
+        {
+          method: 'POST',
+          adminSecret,
+          body: JSON.stringify({
+            prompt: aiPrompt,
+            projectId: selectedProject?.id,
+            executeSql: aiExecuteSql && Boolean(selectedProject),
+          }),
+        }
+      );
+      setAiReply(res.reply);
+      if (res.executed && selectedProject) {
+        await loadProjectDetails(selectedProject);
+      }
+      flash(res.executed ? 'AI generated & executed SQL on project' : 'AI generated response');
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function handleDeployFunction(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedProject) return;
+    try {
+      await apiFetch('/v1/functions', {
+        method: 'POST',
+        apiKey: selectedProject.serviceKey,
+        body: JSON.stringify({ slug: fnSlug, code: fnCode }),
+      });
+      await loadProjectDetails(selectedProject);
+      flash(`Deployed function "${fnSlug}"`);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function handleInvokeFunction(slug: string) {
+    if (!selectedProject) return;
+    try {
+      const res = await apiFetch<{ result: unknown }>(`/v1/functions/${slug}/invoke`, {
+        method: 'POST',
+        apiKey: selectedProject.anonKey,
+        body: JSON.stringify({ answers: [{ correct: true }, { correct: false }, { correct: true }] }),
+      });
+      setFnOutput(JSON.stringify(res, null, 2));
+      flash(`Invoked "${slug}"`);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function handleUpdateProjectTier(projectId: string, planTier: 'free' | 'pro' | 'custom') {
+    try {
+      await apiFetch(`/v1/platform/projects/${projectId}`, {
+        method: 'PATCH',
+        adminSecret,
+        body: JSON.stringify({ planTier }),
+      });
+      await loadProjects();
+      flash(`Updated project tier to ${planTier.toUpperCase()} (Never pauses)`);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   if (!unlocked) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#080a12] p-6 text-zinc-100">
@@ -523,11 +661,14 @@ export default function StudioPage() {
         <nav className="flex-1 space-y-1">
           {[
             { id: 'store', label: 'Store, Menus, Pricing & Pay', icon: ShoppingBag },
-            { id: 'projects', label: 'Projects & MCP / AI', icon: KeyRound },
+            { id: 'ai', label: 'AI Copilot (Claude/GPT/Gemini)', icon: Sparkles },
+            { id: 'projects', label: 'Projects, Tiers & MCP', icon: KeyRound },
             { id: 'tables', label: 'Table Editor', icon: Table2 },
             { id: 'sql', label: 'SQL Editor', icon: Terminal },
+            { id: 'functions', label: 'Serverless Functions', icon: Cpu },
             { id: 'users', label: 'Auth Users', icon: Users },
             { id: 'storage', label: 'Storage Buckets', icon: FolderOpen },
+            { id: 'logs', label: 'API Logs & Usage', icon: Activity },
           ].map((item) => (
             <button
               key={item.id}
@@ -1058,6 +1199,215 @@ export default function StudioPage() {
                     </div>
                   ))}
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB: AI COPILOT (CLAUDE / OPENAI / GEMINI) */}
+        {activeTab === 'ai' && (
+          <div className="space-y-6">
+            <form
+              onSubmit={handleSaveAiConfig}
+              className="rounded-2xl border border-white/10 bg-[#0d1221] p-6"
+            >
+              <h2 className="text-lg font-bold text-white">
+                Configure AI Provider (Anthropic Claude, OpenAI GPT-4o, Google Gemini)
+              </h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                Powers both the Studio Schema Copilot and the Storefront AI Support Assistant.
+              </p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label className="text-xs text-zinc-400">AI Provider</label>
+                  <select
+                    value={aiProvider}
+                    onChange={(e) => {
+                      const prov = e.target.value as 'anthropic' | 'openai' | 'gemini';
+                      setAiProvider(prov);
+                      setAiModel(
+                        prov === 'anthropic'
+                          ? 'claude-3-5-sonnet-latest'
+                          : prov === 'openai'
+                          ? 'gpt-4o'
+                          : 'gemini-2.0-flash'
+                      );
+                    }}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white"
+                  >
+                    <option value="anthropic">Anthropic (Claude 3.5 Sonnet)</option>
+                    <option value="openai">OpenAI (GPT-4o)</option>
+                    <option value="gemini">Google (Gemini)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-400">Model ID</label>
+                  <input
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-zinc-400">
+                    API Key {hasAiKey ? '(Configured — leave blank to keep)' : ''}
+                  </label>
+                  <input
+                    type="password"
+                    placeholder="sk-... or AIza..."
+                    value={aiApiKey}
+                    onChange={(e) => setAiApiKey(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white"
+                  />
+                </div>
+              </div>
+              <button className="mt-4 rounded-xl bg-gradient-to-r from-violet-500 to-cyan-500 px-5 py-2 text-xs font-bold text-white">
+                Save AI Configuration
+              </button>
+            </form>
+
+            <form
+              onSubmit={handleRunAiCopilot}
+              className="rounded-2xl border border-white/10 bg-[#0d1221] p-6 space-y-4"
+            >
+              <h3 className="text-base font-bold text-white">
+                AI Database Architect (Build Tables from Plain English)
+              </h3>
+              <textarea
+                rows={3}
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-[#080a12] p-3 text-sm text-white outline-none"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 text-xs text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={aiExecuteSql}
+                    onChange={(e) => setAiExecuteSql(e.target.checked)}
+                  />
+                  Execute generated SQL directly on active project ({selectedProject?.name ?? 'none'})
+                </label>
+                <button className="rounded-xl bg-emerald-400 px-5 py-2 text-xs font-bold text-zinc-950">
+                  Generate &amp; Build Tables
+                </button>
+              </div>
+              {aiReply && (
+                <pre className="max-h-80 overflow-auto rounded-xl bg-[#080a12] p-4 text-xs text-cyan-200 whitespace-pre-wrap">
+                  {aiReply}
+                </pre>
+              )}
+            </form>
+          </div>
+        )}
+
+        {/* TAB: SERVERLESS FUNCTIONS */}
+        {activeTab === 'functions' && (
+          <div className="space-y-6">
+            <form
+              onSubmit={handleDeployFunction}
+              className="rounded-2xl border border-white/10 bg-[#0d1221] p-6 space-y-4"
+            >
+              <h2 className="text-lg font-bold text-white">Deploy Serverless JS Function</h2>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <input
+                  required
+                  placeholder="slug (e.g. grade-cbt)"
+                  value={fnSlug}
+                  onChange={(e) => setFnSlug(e.target.value)}
+                  className="rounded-lg border border-white/15 bg-[#080a12] px-3 py-2 text-sm text-white"
+                />
+                <button className="rounded-lg bg-emerald-400 px-4 py-2 text-sm font-bold text-zinc-950">
+                  Deploy Function
+                </button>
+              </div>
+              <textarea
+                rows={6}
+                value={fnCode}
+                onChange={(e) => setFnCode(e.target.value)}
+                className="w-full rounded-xl border border-white/15 bg-[#080a12] p-3 font-mono text-xs text-emerald-300"
+              />
+            </form>
+
+            <div className="rounded-2xl border border-white/10 bg-[#0d1221] p-6 space-y-3">
+              <h3 className="text-base font-bold text-white">Deployed Functions</h3>
+              {functionsList.map((fn) => (
+                <div
+                  key={fn.id}
+                  className="flex items-center justify-between rounded-xl bg-[#080a12] px-4 py-2.5 text-xs"
+                >
+                  <span className="font-mono font-bold text-cyan-300">/v1/functions/{fn.slug}/invoke</span>
+                  <button
+                    onClick={() => handleInvokeFunction(fn.slug)}
+                    className="rounded-lg bg-violet-500 px-3 py-1.5 font-bold text-white"
+                  >
+                    Test Invoke
+                  </button>
+                </div>
+              ))}
+              {fnOutput && (
+                <pre className="rounded-xl bg-[#080a12] p-3 text-xs text-zinc-200">{fnOutput}</pre>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB: API LOGS & PLAN TIERS */}
+        {activeTab === 'logs' && (
+          <div className="space-y-6">
+            <div className="rounded-2xl border border-white/10 bg-[#0d1221] p-6">
+              <h2 className="text-lg font-bold text-white">
+                Unlimited Projects &amp; Plan Tiers (Zero Auto-Pause)
+              </h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                Every project stays active forever (no 7-day inactivity pause). Switch projects
+                between Free, Paid (Pro), and Custom tiers anytime.
+              </p>
+              <div className="mt-4 space-y-2 text-xs">
+                {projects.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#080a12] px-4 py-2.5"
+                  >
+                    <div>
+                      <span className="font-bold text-white">{p.name}</span>{' '}
+                      <span className="ml-2 rounded bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                        NEVER PAUSES
+                      </span>
+                    </div>
+                    <select
+                      value={p.planTier ?? 'free'}
+                      onChange={(e) =>
+                        handleUpdateProjectTier(p.id, e.target.value as 'free' | 'pro' | 'custom')
+                      }
+                      className="rounded-lg border border-white/15 bg-[#0d1221] px-2.5 py-1 text-xs text-white"
+                    >
+                      <option value="free">Free Tier</option>
+                      <option value="pro">Paid (Pro)</option>
+                      <option value="custom">Custom Enterprise</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-[#0d1221] p-6">
+              <h3 className="mb-3 text-base font-bold text-white">Recent API Request Logs</h3>
+              <div className="space-y-1.5 font-mono text-xs">
+                {logs.map((l) => (
+                  <div
+                    key={l.id}
+                    className="flex items-center justify-between rounded bg-[#080a12] px-3 py-1.5"
+                  >
+                    <span>
+                      <strong className="text-cyan-300">{l.method}</strong> {l.path}
+                    </span>
+                    <span className="text-zinc-400">
+                      {l.status_code} &bull; {l.duration_ms}ms
+                    </span>
+                  </div>
+                ))}
+                {logs.length === 0 && <div className="text-zinc-500">No logs recorded yet.</div>}
               </div>
             </div>
           </div>

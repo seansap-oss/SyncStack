@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
@@ -209,6 +209,89 @@ export function registerAuthRoutes(
         [request.project!.id]
       );
       return reply.send({ users: res.rows.map(sanitizeUser) });
+    }
+  );
+
+  app.post(
+    '/v1/auth/request-reset',
+    { preHandler: middleware.requireProjectKey },
+    async (request, reply) => {
+      const { email } = (request.body ?? {}) as { email?: string };
+      if (!email) {
+        return reply.code(400).send({ error: 'email is required' });
+      }
+      const normalized = email.toLowerCase().trim();
+      const userRes = await db.query<{ id: string }>(
+        `SELECT id FROM _msb_users WHERE project_id = $1 AND email = $2 LIMIT 1`,
+        [request.project!.id, normalized]
+      );
+      if (!userRes.rows[0]) {
+        return reply.send({ sent: true });
+      }
+
+      const rawToken = randomBytes(24).toString('base64url');
+      const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+      const expiresAt = new Date(Date.now() + 3600 * 1000).toISOString();
+
+      await db.query(
+        `INSERT INTO _msb_auth_tokens (id, project_id, user_id, token_hash, token_type, expires_at)
+         VALUES ($1, $2, $3, $4, 'password_reset', $5)`,
+        [randomUUID(), request.project!.id, userRes.rows[0].id, tokenHash, expiresAt]
+      );
+
+      if (config.resendApiKey) {
+        await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${config.resendApiKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: 'onboarding@resend.dev',
+            to: normalized,
+            subject: 'Password Reset Code',
+            text: `Your password reset token: ${rawToken}`,
+          }),
+        }).catch(() => {});
+      }
+
+      return reply.send({
+        sent: true,
+        ...(request.keyRole === 'service' || !config.resendApiKey ? { resetToken: rawToken } : {}),
+      });
+    }
+  );
+
+  app.post(
+    '/v1/auth/reset-password',
+    { preHandler: middleware.requireProjectKey },
+    async (request, reply) => {
+      const { token, newPassword } = (request.body ?? {}) as {
+        token?: string;
+        newPassword?: string;
+      };
+      if (!token || !newPassword || newPassword.length < 6) {
+        return reply.code(400).send({ error: 'Valid token and newPassword (min 6 chars) required' });
+      }
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      const tokRes = await db.query<{ id: string; user_id: string; expires_at: string }>(
+        `SELECT id, user_id, expires_at FROM _msb_auth_tokens
+         WHERE project_id = $1 AND token_hash = $2 AND token_type = 'password_reset'
+         ORDER BY created_at DESC LIMIT 1`,
+        [request.project!.id, tokenHash]
+      );
+      const tok = tokRes.rows[0];
+      if (!tok || new Date(tok.expires_at).getTime() < Date.now()) {
+        return reply.code(400).send({ error: 'Invalid or expired reset token' });
+      }
+
+      const newHash = hashPassword(newPassword);
+      await db.query(`UPDATE _msb_users SET password_hash = $1 WHERE id = $2`, [
+        newHash,
+        tok.user_id,
+      ]);
+      await db.query(`DELETE FROM _msb_auth_tokens WHERE id = $1`, [tok.id]);
+      return reply.send({ reset: true });
     }
   );
 }

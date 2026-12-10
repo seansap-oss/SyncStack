@@ -16,6 +16,9 @@ interface SettingsRow {
   upi_qr_image: string;
   payid_value: string;
   payid_type: string;
+  ai_provider: string;
+  ai_model: string;
+  ai_api_key: string;
 }
 
 interface ProductRow {
@@ -69,6 +72,9 @@ const updateSettingsSchema = z.object({
   upiQrImage: z.string().max(500000).optional(),
   payidValue: z.string().min(3).max(120).optional(),
   payidType: z.enum(['Email', 'Phone', 'ABN']).optional(),
+  aiProvider: z.enum(['anthropic', 'openai', 'gemini']).optional(),
+  aiModel: z.string().max(100).optional(),
+  aiApiKey: z.string().max(300).optional(),
 });
 
 const productCreateSchema = z.object({
@@ -124,7 +130,7 @@ function formatProduct(r: ProductRow) {
   };
 }
 
-function formatSettings(s: SettingsRow) {
+function formatSettings(s: SettingsRow, includeAiConfig = false) {
   return {
     brandName: s.brand_name,
     heroTitle: s.hero_title,
@@ -137,6 +143,13 @@ function formatSettings(s: SettingsRow) {
     upiQrImage: s.upi_qr_image,
     payidValue: s.payid_value,
     payidType: s.payid_type,
+    ...(includeAiConfig
+      ? {
+          aiProvider: s.ai_provider || 'gemini',
+          aiModel: s.ai_model || 'gemini-2.0-flash',
+          hasAiKey: Boolean(s.ai_api_key),
+        }
+      : {}),
   };
 }
 
@@ -358,7 +371,7 @@ export function registerStoreRoutes(
 
   app.get('/v1/admin/settings', { preHandler: requireAdminSecret }, async (_request, reply) => {
     const s = await getSettings();
-    return reply.send({ settings: formatSettings(s) });
+    return reply.send({ settings: formatSettings(s, true) });
   });
 
   app.put('/v1/admin/settings', { preHandler: requireAdminSecret }, async (request, reply) => {
@@ -382,6 +395,9 @@ export function registerStoreRoutes(
            upi_qr_image = $9,
            payid_value = $10,
            payid_type = $11,
+           ai_provider = $12,
+           ai_model = $13,
+           ai_api_key = $14,
            updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
@@ -397,9 +413,12 @@ export function registerStoreRoutes(
         d.upiQrImage ?? current.upi_qr_image,
         d.payidValue ?? current.payid_value,
         d.payidType ?? current.payid_type,
+        d.aiProvider ?? current.ai_provider,
+        d.aiModel ?? current.ai_model,
+        d.aiApiKey && d.aiApiKey.trim() !== '' ? d.aiApiKey.trim() : current.ai_api_key,
       ]
     );
-    return reply.send({ settings: formatSettings(res.rows[0]) });
+    return reply.send({ settings: formatSettings(res.rows[0], true) });
   });
 
   app.get('/v1/admin/products', { preHandler: requireAdminSecret }, async (_request, reply) => {

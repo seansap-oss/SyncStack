@@ -14,6 +14,12 @@ const createProjectSchema = z.object({
     .max(50)
     .regex(/^[a-z0-9-]+$/, 'Slug must contain only lowercase letters, numbers, and hyphens')
     .optional(),
+  planTier: z.enum(['free', 'pro', 'custom']).optional().default('free'),
+});
+
+const updateProjectSchema = z.object({
+  name: z.string().min(2).max(80).optional(),
+  planTier: z.enum(['free', 'pro', 'custom']).optional(),
 });
 
 function toSlug(name: string): string {
@@ -32,6 +38,8 @@ function formatProject(row: ProjectRecord) {
     slug: row.slug,
     anonKey: row.anon_key,
     serviceKey: row.service_key,
+    planTier: row.plan_tier ?? 'free',
+    neverPauses: row.never_pauses ?? true,
     createdAt: row.created_at,
   };
 }
@@ -57,10 +65,10 @@ export function registerProjectRoutes(
 
       try {
         const res = await db.query<ProjectRecord>(
-          `INSERT INTO _msb_projects (id, name, slug, anon_key, service_key)
-           VALUES ($1, $2, $3, $4, $5)
-           RETURNING id, name, slug, anon_key, service_key, created_at`,
-          [id, parsed.data.name, slug, anonKey, serviceKey]
+          `INSERT INTO _msb_projects (id, name, slug, anon_key, service_key, plan_tier, never_pauses)
+           VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+           RETURNING id, name, slug, anon_key, service_key, plan_tier, never_pauses, created_at`,
+          [id, parsed.data.name, slug, anonKey, serviceKey, parsed.data.planTier]
         );
 
         const schemaName = projectSchemaName(id);
@@ -81,7 +89,7 @@ export function registerProjectRoutes(
     { preHandler: requireAdminSecret },
     async (_request, reply) => {
       const res = await db.query<ProjectRecord>(
-        `SELECT id, name, slug, anon_key, service_key, created_at
+        `SELECT id, name, slug, anon_key, service_key, plan_tier, never_pauses, created_at
          FROM _msb_projects
          ORDER BY created_at DESC`
       );
@@ -95,10 +103,34 @@ export function registerProjectRoutes(
     async (request, reply) => {
       const { id } = request.params as { id: string };
       const res = await db.query<ProjectRecord>(
-        `SELECT id, name, slug, anon_key, service_key, created_at
+        `SELECT id, name, slug, anon_key, service_key, plan_tier, never_pauses, created_at
          FROM _msb_projects
          WHERE id = $1`,
         [id]
+      );
+      if (!res.rows[0]) {
+        return reply.code(404).send({ error: 'Project not found' });
+      }
+      return reply.send({ project: formatProject(res.rows[0]) });
+    }
+  );
+
+  app.patch(
+    '/v1/platform/projects/:id',
+    { preHandler: requireAdminSecret },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const parsed = updateProjectSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Validation failed', details: parsed.error.flatten() });
+      }
+      const res = await db.query<ProjectRecord>(
+        `UPDATE _msb_projects
+         SET name = COALESCE($2, name),
+             plan_tier = COALESCE($3, plan_tier)
+         WHERE id = $1
+         RETURNING id, name, slug, anon_key, service_key, plan_tier, never_pauses, created_at`,
+        [id, parsed.data.name ?? null, parsed.data.planTier ?? null]
       );
       if (!res.rows[0]) {
         return reply.code(404).send({ error: 'Project not found' });

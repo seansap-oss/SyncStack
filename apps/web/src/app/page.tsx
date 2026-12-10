@@ -13,8 +13,10 @@ import {
   Layers,
   Lock,
   Megaphone,
+  MessageCircle,
   Printer,
   Search,
+  Send,
   Server,
   ShieldCheck,
   ShoppingCart,
@@ -112,6 +114,37 @@ export default function StorefrontPage() {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [paymentReference, setPaymentReference] = useState('');
   const [receipt, setReceipt] = useState<BrandedReceipt | null>(null);
+
+  // Floating AI Assistant
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatMessages, setChatMessages] = useState<Array<{ role: 'user' | 'bot'; text: string }>>([
+    { role: 'bot', text: 'Hi! Ask me about domains, NVMe hosting, LMS/ERP software, or pricing.' },
+  ]);
+
+  async function handleSendChat(e: React.FormEvent) {
+    e.preventDefault();
+    const msg = chatInput.trim();
+    if (!msg) return;
+    setChatMessages((prev) => [...prev, { role: 'user', text: msg }]);
+    setChatInput('');
+    setChatLoading(true);
+    try {
+      const res = await apiFetch<{ reply: string }>('/v1/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({ message: msg }),
+      });
+      setChatMessages((prev) => [...prev, { role: 'bot', text: res.reply }]);
+    } catch {
+      setChatMessages((prev) => [
+        ...prev,
+        { role: 'bot', text: 'Unable to reach AI assistant right now.' },
+      ]);
+    } finally {
+      setChatLoading(false);
+    }
+  }
 
   useEffect(() => {
     apiFetch<StoreSettings>('/v1/store/settings')
@@ -861,6 +894,57 @@ export default function StorefrontPage() {
           </div>
         </div>
       )}
+
+      {/* Floating AI Support Assistant */}
+      <div className="fixed bottom-5 right-5 z-40">
+        {chatOpen ? (
+          <div className="flex h-96 w-80 flex-col overflow-hidden rounded-2xl border border-white/15 bg-[#0d1221] shadow-2xl">
+            <div className="flex items-center justify-between bg-gradient-to-r from-violet-600 to-cyan-500 px-4 py-3 text-xs font-bold text-white">
+              <span>{settings.brandName} AI Assistant</span>
+              <button onClick={() => setChatOpen(false)}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-2 overflow-y-auto p-3 text-xs">
+              {chatMessages.map((m, i) => (
+                <div
+                  key={i}
+                  className={`rounded-xl px-3 py-2 whitespace-pre-wrap ${
+                    m.role === 'user'
+                      ? 'ml-6 bg-violet-500/25 text-white'
+                      : 'mr-6 bg-white/10 text-zinc-200'
+                  }`}
+                >
+                  {m.text}
+                </div>
+              ))}
+              {chatLoading && <div className="text-zinc-400">Thinking...</div>}
+            </div>
+            <form onSubmit={handleSendChat} className="flex gap-2 border-t border-white/10 p-2.5">
+              <input
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Ask about hosting, ERP..."
+                className="flex-1 rounded-lg border border-white/15 bg-[#080a12] px-2.5 py-1.5 text-xs text-white outline-none"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-cyan-400 px-2.5 py-1.5 text-zinc-950"
+              >
+                <Send className="h-3.5 w-3.5" />
+              </button>
+            </form>
+          </div>
+        ) : (
+          <button
+            onClick={() => setChatOpen(true)}
+            className="flex items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 to-cyan-500 px-4 py-3 text-xs font-bold text-white shadow-xl shadow-violet-500/30 hover:opacity-95"
+          >
+            <MessageCircle className="h-4 w-4" />
+            <span>AI Support</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 }

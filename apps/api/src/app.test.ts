@@ -471,4 +471,83 @@ describe('My Super Base Phase 1 & 2 API', () => {
     expect(dl.statusCode).toBe(200);
     expect(dl.body).toBe('Secret PDF');
   });
+
+  it('deploys & invokes serverless functions, resets passwords, updates plan tiers, logs API calls, and runs AI chat', async () => {
+    // Deploy and invoke CBT auto-grader function
+    const dep = await app.inject({
+      method: 'POST',
+      url: '/v1/functions',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: {
+        slug: 'grade-cbt',
+        code: 'const score = (input.answers || []).filter(a => a.correct).length; return { score };',
+      },
+    });
+    expect(dep.statusCode).toBe(201);
+
+    const inv = await app.inject({
+      method: 'POST',
+      url: '/v1/functions/grade-cbt/invoke',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { answers: [{ correct: true }, { correct: false }, { correct: true }] },
+    });
+    expect(inv.statusCode).toBe(200);
+    expect(inv.json().result.score).toBe(2);
+
+    // Auth password reset flow
+    const reqReset = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/request-reset',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: { email: 'student1@example.com' },
+    });
+    expect(reqReset.statusCode).toBe(200);
+    const resetToken = reqReset.json().resetToken;
+    expect(resetToken).toBeTruthy();
+
+    const doReset = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/reset-password',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { token: resetToken, newPassword: 'newpassword999' },
+    });
+    expect(doReset.statusCode).toBe(200);
+
+    const loginNew = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { email: 'student1@example.com', password: 'newpassword999' },
+    });
+    expect(loginNew.statusCode).toBe(200);
+
+    // Update project tier (free -> pro, neverPauses stays true)
+    const tierRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/platform/projects/${projectA.id}`,
+      headers: { 'x-admin-secret': adminSecret },
+      payload: { planTier: 'pro' },
+    });
+    expect(tierRes.statusCode).toBe(200);
+    expect(tierRes.json().project.planTier).toBe('pro');
+    expect(tierRes.json().project.neverPauses).toBe(true);
+
+    // API Logs endpoint
+    const logsRes = await app.inject({
+      method: 'GET',
+      url: '/v1/logs',
+      headers: { 'x-api-key': projectA.serviceKey },
+    });
+    expect(logsRes.statusCode).toBe(200);
+    expect(logsRes.json().logs.length).toBeGreaterThan(0);
+
+    // AI Storefront chat fallback
+    const chatRes = await app.inject({
+      method: 'POST',
+      url: '/v1/ai/chat',
+      payload: { message: 'What hosting plans do you offer?' },
+    });
+    expect(chatRes.statusCode).toBe(200);
+    expect(chatRes.json().reply).toContain('Cloud NVMe IT Hosting');
+  });
 });

@@ -15,6 +15,9 @@ export interface StoreSettings {
   upiQrImage: string;
   payidValue: string;
   payidType: 'Email' | 'Phone' | 'ABN';
+  aiProvider?: 'anthropic' | 'openai' | 'gemini';
+  aiModel?: string;
+  hasAiKey?: boolean;
 }
 
 export interface Product {

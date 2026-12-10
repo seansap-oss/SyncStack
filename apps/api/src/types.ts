@@ -6,6 +6,8 @@ export interface ProjectRecord {
   slug: string;
   anon_key: string;
   service_key: string;
+  plan_tier?: string;
+  never_pauses?: boolean;
   created_at: string;
 }
 
