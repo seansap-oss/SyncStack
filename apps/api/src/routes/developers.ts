@@ -395,4 +395,100 @@ export function registerDeveloperRoutes(
     }
     return reply.send({ developer: sanitizeDev(dev), token });
   });
+
+  app.patch('/v1/dev/projects/:id', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id } = request.params as { id: string };
+    const parsed = z.object({ name: z.string().min(2).max(60) }).safeParse(request.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Project name must be 2–60 characters.' });
+    }
+    const res = await db.query<ProjectRecord>(
+      `UPDATE _msb_projects SET name = $1
+       WHERE id = $2 AND developer_id = $3
+       RETURNING id, name, slug, anon_key, service_key, plan_tier, never_pauses, single_device_auth, created_at`,
+      [parsed.data.name.trim(), id, dev.id]
+    );
+    const p = res.rows[0];
+    if (!p) return reply.code(404).send({ error: 'Project not found' });
+    return reply.send({
+      project: {
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        anonKey: p.anon_key,
+        serviceKey: p.service_key,
+        planTier: p.plan_tier ?? 'free',
+        neverPauses: true,
+        singleDeviceAuth: Boolean(p.single_device_auth),
+        createdAt: p.created_at,
+      },
+    });
+  });
+
+  app.post('/v1/dev/projects/:id/rotate-keys', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id } = request.params as { id: string };
+    const { target = 'service' } = (request.body ?? {}) as { target?: 'anon' | 'service' | 'both' };
+
+    const existing = await db.query<ProjectRecord>(
+      `SELECT id, anon_key, service_key FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!existing.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    const newAnon =
+      target === 'anon' || target === 'both' ? generateApiKey('msb_anon') : existing.rows[0].anon_key;
+    const newService =
+      target === 'service' || target === 'both'
+        ? generateApiKey('msb_service')
+        : existing.rows[0].service_key;
+
+    const res = await db.query<ProjectRecord>(
+      `UPDATE _msb_projects SET anon_key = $1, service_key = $2
+       WHERE id = $3 AND developer_id = $4
+       RETURNING id, name, slug, anon_key, service_key, plan_tier, never_pauses, single_device_auth, created_at`,
+      [newAnon, newService, id, dev.id]
+    );
+    const p = res.rows[0];
+    return reply.send({
+      project: {
+        id: p.id,
+        name: p.name,
+        slug: p.slug,
+        anonKey: p.anon_key,
+        serviceKey: p.service_key,
+        planTier: p.plan_tier ?? 'free',
+        neverPauses: true,
+        singleDeviceAuth: Boolean(p.single_device_auth),
+        createdAt: p.created_at,
+      },
+    });
+  });
+
+  app.delete('/v1/dev/projects/:id', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id } = request.params as { id: string };
+
+    const existing = await db.query<{ id: string }>(
+      `SELECT id FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!existing.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    await db.exec(`DROP SCHEMA IF EXISTS ${quoteIdent(projectSchemaName(id), 'schema')} CASCADE`);
+    await db.query(`DELETE FROM _msb_logs WHERE project_id = $1`, [id]);
+    await db.query(`DELETE FROM _msb_functions WHERE project_id = $1`, [id]);
+    await db.query(`DELETE FROM _msb_storage_blobs WHERE project_id = $1`, [id]).catch(() => {});
+    await db.query(`DELETE FROM _msb_objects WHERE project_id = $1`, [id]);
+    await db.query(`DELETE FROM _msb_buckets WHERE project_id = $1`, [id]);
+    await db.query(`DELETE FROM _msb_users WHERE project_id = $1`, [id]);
+    await db.query(`DELETE FROM _msb_tables WHERE project_id = $1`, [id]);
+    await db.query(`DELETE FROM _msb_projects WHERE id = $1 AND developer_id = $2`, [id, dev.id]);
+
+    return reply.send({ deleted: id });
+  });
 }
