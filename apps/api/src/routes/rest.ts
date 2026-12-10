@@ -4,7 +4,15 @@ import { projectSchemaName, quoteIdent } from '../utils/identifiers.js';
 import { getTablePolicy, type AccessRule } from './policies.js';
 import type { RealtimeHub } from './realtime.js';
 
-const RESERVED_QUERY_PARAMS = new Set(['select', 'order', 'limit', 'offset', 'count', 'on_conflict']);
+const RESERVED_QUERY_PARAMS = new Set([
+  'select',
+  'order',
+  'limit',
+  'offset',
+  'count',
+  'on_conflict',
+  'include',
+]);
 
 interface WhereClauseResult {
   sql: string;
@@ -220,7 +228,61 @@ export function registerRestRoutes(
       }
 
       const sql = `SELECT ${selectSql} FROM ${schemaIdent}.${tableIdent} ${where.sql} ${orderSql} LIMIT ${limit} OFFSET ${offset}`;
-      const res = await db.query(sql, where.params);
+      const res = await db.query<Record<string, unknown>>(sql, where.params);
+
+      // Optional nested relational joins: ?include=child_table1,child_table2
+      if (typeof query.include === 'string' && query.include.trim() !== '' && res.rows.length > 0) {
+        const parentIds = res.rows.map((r) => r.id).filter(Boolean);
+        const childTables = query.include
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean);
+
+        for (const child of childTables) {
+          let childIdent: string;
+          try {
+            childIdent = quoteIdent(child, 'include table');
+          } catch (err: any) {
+            return reply.code(400).send({ error: err.message });
+          }
+
+          const metaRes = await db.query<{
+            schema_def: Array<{ name: string; references?: { table: string; column?: string } }>;
+          }>(
+            `SELECT schema_def FROM _msb_tables WHERE project_id = $1 AND name = $2 LIMIT 1`,
+            [projectId, child]
+          );
+          if (!metaRes.rows[0]) continue;
+
+          const childPolicy = await getTablePolicy(db, projectId, child);
+          if (request.keyRole !== 'service' && childPolicy.selectRule === 'service_only') continue;
+
+          const fkCol = metaRes.rows[0].schema_def.find(
+            (c) => c.references?.table === table
+          )?.name;
+          const fallbackCol = table.endsWith('s') ? `${table.slice(0, -1)}_id` : `${table}_id`;
+          const joinCol = fkCol ?? fallbackCol;
+          const joinColIdent = quoteIdent(joinCol, 'join column');
+
+          const placeholders = parentIds.map((_, i) => `$${i + 1}`).join(', ');
+          const childRowsRes = await db.query<Record<string, unknown>>(
+            `SELECT * FROM ${schemaIdent}.${childIdent} WHERE ${joinColIdent} IN (${placeholders})`,
+            parentIds
+          );
+
+          const grouped = new Map<unknown, Record<string, unknown>[]>();
+          for (const cr of childRowsRes.rows) {
+            const key = cr[joinCol];
+            const list = grouped.get(key) ?? [];
+            list.push(cr);
+            grouped.set(key, list);
+          }
+
+          for (const parentRow of res.rows) {
+            parentRow[child] = grouped.get(parentRow.id) ?? [];
+          }
+        }
+      }
 
       let total: number | undefined;
       if (query.count === 'exact') {

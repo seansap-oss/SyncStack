@@ -550,4 +550,145 @@ describe('My Super Base Phase 1 & 2 API', () => {
     expect(chatRes.statusCode).toBe(200);
     expect(chatRes.json().reply).toContain('Cloud NVMe IT Hosting');
   });
+
+  it('enforces single-device auth, nested REST joins, HTTP chat + WebRTC calls, and project backup export', async () => {
+    // Enable single-device lock on projectA
+    const lockRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/platform/projects/${projectA.id}`,
+      headers: { 'x-admin-secret': adminSecret },
+      payload: { singleDeviceAuth: true },
+    });
+    expect(lockRes.statusCode).toBe(200);
+    expect(lockRes.json().project.singleDeviceAuth).toBe(true);
+
+    // Login from Device 1 then Device 2
+    const dev1 = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { email: 'student1@example.com', password: 'newpassword999' },
+    });
+    const token1 = dev1.json().accessToken;
+
+    const dev2 = await app.inject({
+      method: 'POST',
+      url: '/v1/auth/login',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { email: 'student1@example.com', password: 'newpassword999' },
+    });
+    const token2 = dev2.json().accessToken;
+
+    const me1 = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/me',
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token1}` },
+    });
+    expect(me1.statusCode).toBe(401);
+
+    const me2 = await app.inject({
+      method: 'GET',
+      url: '/v1/auth/me',
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token2}` },
+    });
+    expect(me2.statusCode).toBe(200);
+
+    // Nested relational join (?include=lessons)
+    await app.inject({
+      method: 'POST',
+      url: '/v1/tables',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: {
+        name: 'courses',
+        columns: [{ name: 'title', type: 'text', nullable: false }],
+      },
+    });
+    await app.inject({
+      method: 'POST',
+      url: '/v1/tables',
+      headers: { 'x-api-key': projectA.serviceKey },
+      payload: {
+        name: 'lessons',
+        columns: [
+          {
+            name: 'course_id',
+            type: 'uuid',
+            nullable: false,
+            references: { table: 'courses', column: 'id', onDelete: 'CASCADE' },
+          },
+          { name: 'title', type: 'text', nullable: false },
+        ],
+      },
+    });
+
+    const courseIns = await app.inject({
+      method: 'POST',
+      url: '/v1/rest/courses',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { title: 'UPSC GS Foundation' },
+    });
+    const courseId = courseIns.json().data[0].id;
+
+    await app.inject({
+      method: 'POST',
+      url: '/v1/rest/lessons',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: [
+        { course_id: courseId, title: 'Polity Lecture 1' },
+        { course_id: courseId, title: 'Economy Lecture 2' },
+      ],
+    });
+
+    const joined = await app.inject({
+      method: 'GET',
+      url: '/v1/rest/courses?include=lessons',
+      headers: { 'x-api-key': projectA.anonKey },
+    });
+    expect(joined.statusCode).toBe(200);
+    expect(joined.json().data[0].lessons).toHaveLength(2);
+
+    // HTTP Realtime Chat & WebRTC Call Signaling
+    const pub = await app.inject({
+      method: 'POST',
+      url: '/v1/realtime/publish',
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token2}` },
+      payload: { channel: 'batch-2026', event: 'chat', payload: { text: 'Hello class!' } },
+    });
+    expect(pub.statusCode).toBe(201);
+
+    const msgs = await app.inject({
+      method: 'GET',
+      url: '/v1/realtime/messages?channel=batch-2026',
+      headers: { 'x-api-key': projectA.anonKey },
+    });
+    expect(msgs.statusCode).toBe(200);
+    expect(msgs.json().messages).toHaveLength(1);
+
+    const roomRes = await app.inject({
+      method: 'POST',
+      url: '/v1/calls/rooms',
+      headers: { 'x-api-key': projectA.anonKey },
+      payload: { name: 'ias-mentorship', type: 'video' },
+    });
+    expect(roomRes.statusCode).toBe(201);
+    const roomId = roomRes.json().room.id;
+
+    const sigRes = await app.inject({
+      method: 'POST',
+      url: `/v1/calls/rooms/${roomId}/signal`,
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token2}` },
+      payload: { signalType: 'offer', data: { sdp: 'v=0...' } },
+    });
+    expect(sigRes.statusCode).toBe(200);
+
+    // Backup Export
+    const exp = await app.inject({
+      method: 'GET',
+      url: `/v1/platform/projects/${projectA.id}/export`,
+      headers: { 'x-admin-secret': adminSecret },
+    });
+    expect(exp.statusCode).toBe(200);
+    expect(exp.json().data.courses).toHaveLength(1);
+    expect(exp.json().data.lessons).toHaveLength(2);
+  });
 });

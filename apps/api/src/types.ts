@@ -8,6 +8,7 @@ export interface ProjectRecord {
   service_key: string;
   plan_tier?: string;
   never_pauses?: boolean;
+  single_device_auth?: boolean;
   created_at: string;
 }
 

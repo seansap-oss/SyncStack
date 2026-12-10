@@ -20,6 +20,7 @@ const createProjectSchema = z.object({
 const updateProjectSchema = z.object({
   name: z.string().min(2).max(80).optional(),
   planTier: z.enum(['free', 'pro', 'custom']).optional(),
+  singleDeviceAuth: z.boolean().optional(),
 });
 
 function toSlug(name: string): string {
@@ -40,6 +41,7 @@ function formatProject(row: ProjectRecord) {
     serviceKey: row.service_key,
     planTier: row.plan_tier ?? 'free',
     neverPauses: row.never_pauses ?? true,
+    singleDeviceAuth: row.single_device_auth ?? false,
     createdAt: row.created_at,
   };
 }
@@ -89,7 +91,7 @@ export function registerProjectRoutes(
     { preHandler: requireAdminSecret },
     async (_request, reply) => {
       const res = await db.query<ProjectRecord>(
-        `SELECT id, name, slug, anon_key, service_key, plan_tier, never_pauses, created_at
+        `SELECT id, name, slug, anon_key, service_key, plan_tier, never_pauses, single_device_auth, created_at
          FROM _msb_projects
          ORDER BY created_at DESC`
       );
@@ -103,7 +105,7 @@ export function registerProjectRoutes(
     async (request, reply) => {
       const { id } = request.params as { id: string };
       const res = await db.query<ProjectRecord>(
-        `SELECT id, name, slug, anon_key, service_key, plan_tier, never_pauses, created_at
+        `SELECT id, name, slug, anon_key, service_key, plan_tier, never_pauses, single_device_auth, created_at
          FROM _msb_projects
          WHERE id = $1`,
         [id]
@@ -127,10 +129,16 @@ export function registerProjectRoutes(
       const res = await db.query<ProjectRecord>(
         `UPDATE _msb_projects
          SET name = COALESCE($2, name),
-             plan_tier = COALESCE($3, plan_tier)
+             plan_tier = COALESCE($3, plan_tier),
+             single_device_auth = COALESCE($4, single_device_auth)
          WHERE id = $1
-         RETURNING id, name, slug, anon_key, service_key, plan_tier, never_pauses, created_at`,
-        [id, parsed.data.name ?? null, parsed.data.planTier ?? null]
+         RETURNING id, name, slug, anon_key, service_key, plan_tier, never_pauses, single_device_auth, created_at`,
+        [
+          id,
+          parsed.data.name ?? null,
+          parsed.data.planTier ?? null,
+          parsed.data.singleDeviceAuth ?? null,
+        ]
       );
       if (!res.rows[0]) {
         return reply.code(404).send({ error: 'Project not found' });

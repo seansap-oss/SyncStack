@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { DbClient } from '../db/client.js';
 import type { ProjectRecord } from '../types.js';
@@ -74,7 +75,8 @@ export class RealtimeHub {
 export function registerRealtimeRoutes(
   app: FastifyInstance,
   db: DbClient,
-  hub: RealtimeHub
+  hub: RealtimeHub,
+  requireProjectKey?: (req: any, rep: any) => Promise<unknown>
 ) {
   app.get('/v1/realtime', { websocket: true }, async (socket, request) => {
     const query = (request.query ?? {}) as { apiKey?: string; channel?: string };
@@ -107,4 +109,123 @@ export function registerRealtimeRoutes(
       })
     );
   });
+
+  if (!requireProjectKey) return;
+
+  // HTTP Realtime Publish (works on both VPS and Serverless hosts like Vercel!)
+  app.post(
+    '/v1/realtime/publish',
+    { preHandler: requireProjectKey },
+    async (request, reply) => {
+      const { channel, event = 'message', payload = {} } = (request.body ?? {}) as {
+        channel?: string;
+        event?: string;
+        payload?: unknown;
+      };
+      if (!channel) {
+        return reply.code(400).send({ error: 'channel is required' });
+      }
+      const id = randomUUID();
+      const projectId = request.project!.id;
+      const senderId = request.authUser?.id ?? 'anonymous';
+
+      const res = await db.query(
+        `INSERT INTO _msb_realtime_messages (id, project_id, channel, event, sender_id, payload)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+         RETURNING id, channel, event, sender_id, payload, created_at`,
+        [id, projectId, channel, event, senderId, JSON.stringify(payload)]
+      );
+
+      hub.broadcast(projectId, channel, {
+        type: 'broadcast',
+        id,
+        channel,
+        event,
+        senderId,
+        payload,
+      });
+
+      return reply.code(201).send({ message: res.rows[0] });
+    }
+  );
+
+  app.get(
+    '/v1/realtime/messages',
+    { preHandler: requireProjectKey },
+    async (request, reply) => {
+      const { channel, limit = '50' } = (request.query ?? {}) as {
+        channel?: string;
+        limit?: string;
+      };
+      if (!channel) {
+        return reply.code(400).send({ error: 'channel query parameter is required' });
+      }
+      const lim = Math.min(Math.max(Number(limit) || 50, 1), 200);
+      const res = await db.query(
+        `SELECT id, channel, event, sender_id, payload, created_at
+         FROM _msb_realtime_messages
+         WHERE project_id = $1 AND channel = $2
+         ORDER BY created_at DESC
+         LIMIT ${lim}`,
+        [request.project!.id, channel]
+      );
+      return reply.send({ messages: res.rows.reverse() });
+    }
+  );
+
+  // WebRTC Call Rooms & Signaling
+  app.post(
+    '/v1/calls/rooms',
+    { preHandler: requireProjectKey },
+    async (request, reply) => {
+      const { name = 'mentorship-room', type = 'video' } = (request.body ?? {}) as {
+        name?: string;
+        type?: 'audio' | 'video';
+      };
+      const roomId = `${name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-${randomUUID().slice(0, 6)}`;
+      return reply.code(201).send({
+        room: {
+          id: roomId,
+          type,
+          channel: `call:${roomId}`,
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        },
+      });
+    }
+  );
+
+  app.post(
+    '/v1/calls/rooms/:room/signal',
+    { preHandler: requireProjectKey },
+    async (request, reply) => {
+      const { room } = request.params as { room: string };
+      const { signalType, targetUserId = '', data = {} } = (request.body ?? {}) as {
+        signalType?: string;
+        targetUserId?: string;
+        data?: unknown;
+      };
+      if (!signalType) {
+        return reply.code(400).send({ error: 'signalType is required' });
+      }
+      const channel = `call:${room}`;
+      const id = randomUUID();
+      const senderId = request.authUser?.id ?? 'anonymous';
+      const payload = { signalType, targetUserId, data };
+
+      await db.query(
+        `INSERT INTO _msb_realtime_messages (id, project_id, channel, event, sender_id, payload)
+         VALUES ($1, $2, $3, 'webrtc_signal', $4, $5::jsonb)`,
+        [id, request.project!.id, channel, senderId, JSON.stringify(payload)]
+      );
+
+      hub.broadcast(request.project!.id, channel, {
+        type: 'webrtc_signal',
+        room,
+        senderId,
+        ...payload,
+      });
+
+      return reply.send({ sent: true, channel });
+    }
+  );
 }

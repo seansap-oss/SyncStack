@@ -27,6 +27,7 @@ export interface JwtPayload {
   projectId: string;
   email: string;
   role: string;
+  sid?: string;
   type: 'access' | 'refresh';
 }
 

@@ -53,7 +53,7 @@ export function createAuthMiddleware(db: DbClient, config: AppConfig) {
     }
 
     const res = await db.query<ProjectRecord>(
-      `SELECT id, name, slug, anon_key, service_key, created_at
+      `SELECT id, name, slug, anon_key, service_key, plan_tier, never_pauses, single_device_auth, created_at
        FROM _msb_projects
        WHERE anon_key = $1 OR service_key = $1
        LIMIT 1`,
@@ -73,12 +73,24 @@ export function createAuthMiddleware(db: DbClient, config: AppConfig) {
       try {
         const decoded = verifyToken(jwtToken, config.jwtSecret);
         if (decoded.type === 'access' && decoded.projectId === project.id) {
-          request.authUser = {
-            id: decoded.sub,
-            projectId: decoded.projectId,
-            email: decoded.email,
-            role: decoded.role,
-          };
+          let sessionValid = true;
+          if (project.single_device_auth && decoded.sid) {
+            const uRes = await db.query<{ active_session_id: string }>(
+              `SELECT active_session_id FROM _msb_users WHERE id = $1 LIMIT 1`,
+              [decoded.sub]
+            );
+            if (!uRes.rows[0] || uRes.rows[0].active_session_id !== decoded.sid) {
+              sessionValid = false;
+            }
+          }
+          if (sessionValid) {
+            request.authUser = {
+              id: decoded.sub,
+              projectId: decoded.projectId,
+              email: decoded.email,
+              role: decoded.role,
+            };
+          }
         }
       } catch {
         // Ignore invalid optional JWT on public routes; requireUserJwt enforces it when required.
@@ -107,6 +119,9 @@ export function createAuthMiddleware(db: DbClient, config: AppConfig) {
       const decoded = verifyToken(jwtToken, config.jwtSecret);
       if (decoded.type !== 'access' || decoded.projectId !== request.project!.id) {
         return reply.code(401).send({ error: 'Invalid token for this project' });
+      }
+      if (request.project!.single_device_auth && !request.authUser) {
+        return reply.code(401).send({ error: 'Session invalidated by another device login' });
       }
       request.authUser = {
         id: decoded.sub,

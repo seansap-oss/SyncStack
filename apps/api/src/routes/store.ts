@@ -19,6 +19,8 @@ interface SettingsRow {
   ai_provider: string;
   ai_model: string;
   ai_api_key: string;
+  google_client_id: string;
+  google_client_secret: string;
 }
 
 interface ProductRow {
@@ -75,6 +77,8 @@ const updateSettingsSchema = z.object({
   aiProvider: z.enum(['anthropic', 'openai', 'gemini']).optional(),
   aiModel: z.string().max(100).optional(),
   aiApiKey: z.string().max(300).optional(),
+  googleClientId: z.string().max(250).optional(),
+  googleClientSecret: z.string().max(250).optional(),
 });
 
 const productCreateSchema = z.object({
@@ -148,6 +152,8 @@ function formatSettings(s: SettingsRow, includeAiConfig = false) {
           aiProvider: s.ai_provider || 'gemini',
           aiModel: s.ai_model || 'gemini-2.0-flash',
           hasAiKey: Boolean(s.ai_api_key),
+          googleClientId: s.google_client_id || '',
+          hasGoogleSecret: Boolean(s.google_client_secret),
         }
       : {}),
   };
@@ -398,6 +404,8 @@ export function registerStoreRoutes(
            ai_provider = $12,
            ai_model = $13,
            ai_api_key = $14,
+           google_client_id = $15,
+           google_client_secret = $16,
            updated_at = NOW()
        WHERE id = 1
        RETURNING *`,
@@ -416,6 +424,10 @@ export function registerStoreRoutes(
         d.aiProvider ?? current.ai_provider,
         d.aiModel ?? current.ai_model,
         d.aiApiKey && d.aiApiKey.trim() !== '' ? d.aiApiKey.trim() : current.ai_api_key,
+        d.googleClientId ?? current.google_client_id,
+        d.googleClientSecret && d.googleClientSecret.trim() !== ''
+          ? d.googleClientSecret.trim()
+          : current.google_client_secret,
       ]
     );
     return reply.send({ settings: formatSettings(res.rows[0], true) });

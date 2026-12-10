@@ -11,6 +11,7 @@ export class QueryBuilder<T = Record<string, unknown>> {
   private limitVal?: number;
   private offsetVal?: number;
   private countMode?: 'exact';
+  private includeTables: string[] = [];
 
   constructor(
     private readonly baseUrl: string,
@@ -80,6 +81,11 @@ export class QueryBuilder<T = Record<string, unknown>> {
     return this;
   }
 
+  include(...tables: string[]) {
+    this.includeTables.push(...tables);
+    return this;
+  }
+
   private headers(): Record<string, string> {
     const h: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -97,6 +103,9 @@ export class QueryBuilder<T = Record<string, unknown>> {
     if (this.limitVal !== undefined) parts.push(`limit=${this.limitVal}`);
     if (this.offsetVal !== undefined) parts.push(`offset=${this.offsetVal}`);
     if (this.countMode) parts.push(`count=${this.countMode}`);
+    if (this.includeTables.length > 0) {
+      parts.push(`include=${encodeURIComponent(this.includeTables.join(','))}`);
+    }
     return parts.length > 0 ? `?${parts.join('&')}` : '';
   }
 
@@ -221,6 +230,68 @@ export class MySuperBaseClient {
       const json = (await res.json()) as { user?: unknown; error?: string };
       if (!res.ok) throw new Error(json.error ?? 'Failed to fetch user');
       return json;
+    },
+
+    signInWithGoogleToken: async (idToken: string) => {
+      const res = await fetch(`${this.cleanUrl}/v1/auth/google/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey },
+        body: JSON.stringify({ idToken }),
+      });
+      const json = (await res.json()) as {
+        user?: unknown;
+        accessToken?: string;
+        refreshToken?: string;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error ?? 'Google sign-in failed');
+      if (json.accessToken) this.accessToken = json.accessToken;
+      return json;
+    },
+  };
+
+  realtime = {
+    publish: async (channel: string, event: string, payload: unknown) => {
+      const res = await fetch(`${this.cleanUrl}/v1/realtime/publish`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': this.apiKey,
+          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+        },
+        body: JSON.stringify({ channel, event, payload }),
+      });
+      return res.json();
+    },
+    fetchMessages: async (channel: string, limit = 50) => {
+      const res = await fetch(
+        `${this.cleanUrl}/v1/realtime/messages?channel=${encodeURIComponent(channel)}&limit=${limit}`,
+        { headers: { 'x-api-key': this.apiKey } }
+      );
+      return res.json();
+    },
+  };
+
+  calls = {
+    createRoom: async (name: string, type: 'audio' | 'video' = 'video') => {
+      const res = await fetch(`${this.cleanUrl}/v1/calls/rooms`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': this.apiKey },
+        body: JSON.stringify({ name, type }),
+      });
+      return res.json();
+    },
+    sendSignal: async (room: string, signalType: string, data: unknown, targetUserId = '') => {
+      const res = await fetch(`${this.cleanUrl}/v1/calls/rooms/${room}/signal`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': this.apiKey,
+          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+        },
+        body: JSON.stringify({ signalType, data, targetUserId }),
+      });
+      return res.json();
     },
   };
 

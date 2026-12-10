@@ -7,6 +7,7 @@ import { runMigrations } from './db/migrations.js';
 import { createAuthMiddleware } from './middleware/auth.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { registerBackupRoutes } from './routes/backups.js';
 import { registerFunctionRoutes } from './routes/functions.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerLogRoutes } from './routes/logs.js';
@@ -41,11 +42,30 @@ export async function buildApp(options: BuildAppOptions) {
   await app.register(cors, { origin: true });
   await app.register(websocket);
 
+  // Sliding-window Rate Limiter (300 req/min per IP by default)
+  const rateLimitMax = Number(process.env.RATE_LIMIT_MAX ?? 300);
+  const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+  app.addHook('onRequest', async (request, reply) => {
+    if (inMemoryDb || rateLimitMax <= 0) return;
+    const ip = request.ip ?? 'unknown';
+    const now = Date.now();
+    const bucket = ipBuckets.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      ipBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      return;
+    }
+    bucket.count += 1;
+    if (bucket.count > rateLimitMax) {
+      return reply.code(429).send({ error: 'Rate limit exceeded. Try again shortly.' });
+    }
+  });
+
   const auth = createAuthMiddleware(db, config);
   const realtimeHub = new RealtimeHub();
 
   registerHealthRoutes(app, db);
   registerProjectRoutes(app, db, auth.requireAdminSecret);
+  registerBackupRoutes(app, db, auth.requireAdminSecret);
   registerAuthRoutes(app, db, config, {
     requireProjectKey: auth.requireProjectKey,
     requireServiceKey: auth.requireServiceKey,
@@ -54,7 +74,7 @@ export async function buildApp(options: BuildAppOptions) {
   registerTableRoutes(app, db, auth.requireServiceKey);
   registerPolicyRoutes(app, db, auth.requireServiceKey);
   registerRestRoutes(app, db, auth.requireProjectKey, realtimeHub);
-  registerRealtimeRoutes(app, db, realtimeHub);
+  registerRealtimeRoutes(app, db, realtimeHub, auth.requireProjectKey);
   registerSqlRoutes(app, db, auth.requireServiceKey);
   registerStorageRoutes(app, db, config, {
     requireProjectKey: auth.requireProjectKey,

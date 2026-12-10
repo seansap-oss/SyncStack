@@ -33,6 +33,7 @@ interface Project {
   serviceKey: string;
   planTier?: string;
   neverPauses?: boolean;
+  singleDeviceAuth?: boolean;
   createdAt: string;
 }
 
@@ -145,6 +146,11 @@ export default function StudioPage() {
   const [logs, setLogs] = useState<
     Array<{ id: string; method: string; path: string; status_code: number; duration_ms: number; created_at: string }>
   >([]);
+
+  const [policySelect, setPolicySelect] = useState('public');
+  const [policyInsert, setPolicyInsert] = useState('public');
+  const [policyUpdate, setPolicyUpdate] = useState('public');
+  const [policyDelete, setPolicyDelete] = useState('public');
 
   function flash(msg: string) {
     setErrorMsg('');
@@ -412,11 +418,71 @@ export default function StudioPage() {
     if (!selectedProject) return;
     setSelectedTable(tableName);
     try {
-      const res = await apiFetch<{ data: Record<string, unknown>[] }>(
-        `/v1/rest/${tableName}?limit=50`,
-        { apiKey: selectedProject.serviceKey }
-      );
+      const [res, polRes] = await Promise.all([
+        apiFetch<{ data: Record<string, unknown>[] }>(
+          `/v1/rest/${tableName}?limit=50`,
+          { apiKey: selectedProject.serviceKey }
+        ),
+        apiFetch<{
+          policy: { selectRule: string; insertRule: string; updateRule: string; deleteRule: string };
+        }>(`/v1/policies/${tableName}`, { apiKey: selectedProject.serviceKey }),
+      ]);
       setTableRows(res.data);
+      setPolicySelect(polRes.policy.selectRule);
+      setPolicyInsert(polRes.policy.insertRule);
+      setPolicyUpdate(polRes.policy.updateRule);
+      setPolicyDelete(polRes.policy.deleteRule);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function handleSavePolicy() {
+    if (!selectedProject || !selectedTable) return;
+    try {
+      await apiFetch(`/v1/policies/${selectedTable}`, {
+        method: 'PUT',
+        apiKey: selectedProject.serviceKey,
+        body: JSON.stringify({
+          selectRule: policySelect,
+          insertRule: policyInsert,
+          updateRule: policyUpdate,
+          deleteRule: policyDelete,
+        }),
+      });
+      flash(`Saved access policy for "${selectedTable}"`);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function handleToggleSingleDevice(projectId: string, nextVal: boolean) {
+    try {
+      await apiFetch(`/v1/platform/projects/${projectId}`, {
+        method: 'PATCH',
+        adminSecret,
+        body: JSON.stringify({ singleDeviceAuth: nextVal }),
+      });
+      await loadProjects();
+      flash(`Single-device login lock ${nextVal ? 'ENABLED' : 'DISABLED'}`);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  async function handleExportBackup(projectId: string, slug: string) {
+    try {
+      const data = await apiFetch<unknown>(`/v1/platform/projects/${projectId}/export`, {
+        adminSecret,
+      });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${slug}-backup.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      flash(`Downloaded backup for "${slug}"`);
     } catch (err) {
       fail(err);
     }
@@ -1087,8 +1153,45 @@ export default function StudioPage() {
                   </button>
                 ))}
               </div>
-              <div className="rounded-2xl border border-white/10 bg-[#0d1221] p-4 lg:col-span-2">
-                <h3 className="mb-3 text-sm font-bold text-white">Rows</h3>
+              <div className="rounded-2xl border border-white/10 bg-[#0d1221] p-4 lg:col-span-2 space-y-4">
+                {selectedTable && (
+                  <div className="rounded-xl border border-cyan-500/20 bg-[#080a12] p-3">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-xs font-bold text-cyan-300">
+                        Row-Level Access Policy — {selectedTable}
+                      </span>
+                      <button
+                        onClick={handleSavePolicy}
+                        className="rounded bg-cyan-400 px-2.5 py-1 text-[11px] font-bold text-zinc-950"
+                      >
+                        Save Policy
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+                      {[
+                        ['SELECT', policySelect, setPolicySelect],
+                        ['INSERT', policyInsert, setPolicyInsert],
+                        ['UPDATE', policyUpdate, setPolicyUpdate],
+                        ['DELETE', policyDelete, setPolicyDelete],
+                      ].map(([label, val, setter]: any) => (
+                        <div key={label}>
+                          <div className="text-zinc-500">{label}</div>
+                          <select
+                            value={val}
+                            onChange={(e) => setter(e.target.value)}
+                            className="mt-0.5 w-full rounded border border-white/10 bg-[#0d1221] px-2 py-1 text-white"
+                          >
+                            <option value="public">public</option>
+                            <option value="authenticated">authenticated</option>
+                            <option value="owner">owner (user_id)</option>
+                            <option value="service_only">service_only</option>
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <h3 className="text-sm font-bold text-white">Rows</h3>
                 <pre className="max-h-96 overflow-auto rounded-lg bg-[#080a12] p-3 text-xs text-zinc-300">
                   {JSON.stringify(tableRows, null, 2)}
                 </pre>
@@ -1375,17 +1478,37 @@ export default function StudioPage() {
                         NEVER PAUSES
                       </span>
                     </div>
-                    <select
-                      value={p.planTier ?? 'free'}
-                      onChange={(e) =>
-                        handleUpdateProjectTier(p.id, e.target.value as 'free' | 'pro' | 'custom')
-                      }
-                      className="rounded-lg border border-white/15 bg-[#0d1221] px-2.5 py-1 text-xs text-white"
-                    >
-                      <option value="free">Free Tier</option>
-                      <option value="pro">Paid (Pro)</option>
-                      <option value="custom">Custom Enterprise</option>
-                    </select>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() =>
+                          handleToggleSingleDevice(p.id, !(p.singleDeviceAuth ?? false))
+                        }
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          p.singleDeviceAuth
+                            ? 'bg-amber-400/20 text-amber-300 ring-1 ring-amber-400/30'
+                            : 'bg-white/5 text-zinc-400'
+                        }`}
+                      >
+                        1-Device Lock: {p.singleDeviceAuth ? 'ON' : 'OFF'}
+                      </button>
+                      <button
+                        onClick={() => handleExportBackup(p.id, p.slug)}
+                        className="rounded-lg bg-cyan-500/20 px-2.5 py-1 text-[11px] font-semibold text-cyan-300"
+                      >
+                        Export Backup
+                      </button>
+                      <select
+                        value={p.planTier ?? 'free'}
+                        onChange={(e) =>
+                          handleUpdateProjectTier(p.id, e.target.value as 'free' | 'pro' | 'custom')
+                        }
+                        className="rounded-lg border border-white/15 bg-[#0d1221] px-2.5 py-1 text-xs text-white"
+                      >
+                        <option value="free">Free Tier</option>
+                        <option value="pro">Paid (Pro)</option>
+                        <option value="custom">Custom Enterprise</option>
+                      </select>
+                    </div>
                   </div>
                 ))}
               </div>

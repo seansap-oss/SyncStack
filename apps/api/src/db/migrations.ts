@@ -152,11 +152,30 @@ CREATE TABLE IF NOT EXISTS _msb_auth_tokens (
   expires_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS _msb_realtime_messages (
+  id UUID PRIMARY KEY,
+  project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL,
+  event TEXT NOT NULL,
+  sender_id TEXT NOT NULL DEFAULT '',
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_msb_realtime_channel
+  ON _msb_realtime_messages (project_id, channel, created_at DESC);
 `;
 
 const ALTER_UPGRADE_SQL = `
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS never_pauses BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS single_device_auth BOOLEAN NOT NULL DEFAULT FALSE;
+
+ALTER TABLE _msb_users ADD COLUMN IF NOT EXISTS active_session_id TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS google_client_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS google_client_secret TEXT NOT NULL DEFAULT '';
 
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_title TEXT NOT NULL DEFAULT 'All-in-One Cloud, Hosting, Software & Digital Growth';
 ALTER TABLE _msb_site_settings ADD COLUMN IF NOT EXISTS hero_subtitle TEXT NOT NULL DEFAULT 'Register domains, launch NVMe hosting, configure DNS, build custom web & ERP software, and grow with SEO & digital marketing.';
