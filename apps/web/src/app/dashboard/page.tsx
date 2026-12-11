@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -10,16 +10,22 @@ import {
   Cpu,
   CreditCard,
   Database,
+  Download,
   Eye,
   EyeOff,
   FolderOpen,
   Home,
   LogOut,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
+  Plug,
   Plus,
   RefreshCw,
   RotateCw,
+  Save,
+  Search,
   Settings,
   Sun,
   Table2,
@@ -27,6 +33,7 @@ import {
   Trash2,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { API_BASE, apiFetch } from '@/lib/api';
 
@@ -42,6 +49,7 @@ type DashTab =
   | 'settings';
 
 type DashTheme = 'light' | 'dark' | 'black';
+type SettingsSection = 'general' | 'keys' | 'infra' | 'danger';
 
 interface Developer {
   id: string;
@@ -96,6 +104,12 @@ interface EdgeFnMeta {
   is_active?: boolean;
 }
 
+interface SavedQuery {
+  id: string;
+  name: string;
+  sql: string;
+}
+
 const SQL_TEMPLATES = [
   {
     label: 'Server Time',
@@ -115,8 +129,13 @@ const SQL_TEMPLATES = [
   },
 ];
 
+const COLUMN_TYPES = ['text', 'integer', 'bigint', 'numeric', 'boolean', 'timestamp', 'jsonb', 'uuid'];
+
 export default function DeveloperDashboardPage() {
   const [theme, setTheme] = useState<DashTheme>('dark');
+  const [navExpanded, setNavExpanded] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
+
   const [token, setToken] = useState('');
   const [dev, setDev] = useState<Developer | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('signup');
@@ -143,23 +162,36 @@ export default function DeveloperDashboardPage() {
     apiRequests: number;
   } | null>(null);
 
-  // Tables Editor
+  // Table Editor
   const [tables, setTables] = useState<TableMeta[]>([]);
+  const [tableSearch, setTableSearch] = useState('');
   const [selectedTable, setSelectedTable] = useState('');
   const [tableRows, setTableRows] = useState<Record<string, unknown>[]>([]);
-  const [newTableName, setNewTableName] = useState('');
-  const [newTableCols, setNewTableCols] = useState('title:text, is_published:boolean');
+  const [rowSearch, setRowSearch] = useState('');
   const [showInsertRow, setShowInsertRow] = useState(false);
   const [newRowValues, setNewRowValues] = useState<Record<string, string>>({});
   const [tableJsonMode, setTableJsonMode] = useState(false);
+  const [editingCell, setEditingCell] = useState<{ rowId: string; col: string; value: string } | null>(
+    null
+  );
+
+  // Slide-over New Table Drawer
+  const [newTableDrawerOpen, setNewTableDrawerOpen] = useState(false);
+  const [newTableName, setNewTableName] = useState('');
+  const [newTableCols, setNewTableCols] = useState<TableColumnDef[]>([
+    { name: 'title', type: 'text', nullable: false },
+    { name: 'is_published', type: 'boolean', nullable: true },
+  ]);
 
   // SQL Editor
+  const [sqlTitle, setSqlTitle] = useState('Query 1');
   const [sqlQuery, setSqlQuery] = useState(SQL_TEMPLATES[0].sql);
   const [sqlRows, setSqlRows] = useState<Record<string, unknown>[] | null>(null);
   const [sqlRaw, setSqlRaw] = useState('');
   const [sqlError, setSqlError] = useState('');
   const [sqlViewMode, setSqlViewMode] = useState<'table' | 'json'>('table');
   const [sqlHistory, setSqlHistory] = useState<string[]>([]);
+  const [savedQueries, setSavedQueries] = useState<SavedQuery[]>([]);
 
   // Auth
   const [users, setUsers] = useState<Array<{ id: string; email: string; role: string; created_at?: string }>>([]);
@@ -182,6 +214,7 @@ export default function DeveloperDashboardPage() {
   const [fnInvokeResult, setFnInvokeResult] = useState('');
 
   // Settings
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general');
   const [renameValue, setRenameValue] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState('');
 
@@ -204,6 +237,14 @@ export default function DeveloperDashboardPage() {
     const savedTheme = window.localStorage.getItem('stackwire_dash_theme') as DashTheme | null;
     if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'black') {
       setTheme(savedTheme);
+    }
+    const savedQ = window.localStorage.getItem('stackwire_saved_queries');
+    if (savedQ) {
+      try {
+        setSavedQueries(JSON.parse(savedQ));
+      } catch {
+        // ignore
+      }
     }
 
     const params = new URLSearchParams(window.location.search);
@@ -285,6 +326,7 @@ export default function DeveloperDashboardPage() {
 
   async function loadTableData(p: DevProject, tableName: string) {
     setSelectedTable(tableName);
+    setEditingCell(null);
     try {
       const r = await apiFetch<{ data: Record<string, unknown>[] }>(`/v1/rest/${tableName}`, {
         apiKey: p.serviceKey,
@@ -335,14 +377,13 @@ export default function DeveloperDashboardPage() {
       setFunctionsList(fRes.functions);
       setLogs(lRes.logs);
 
-      if (tRes.tables.length > 0) {
-        const target = tRes.tables.some((t) => t.name === selectedTable)
-          ? selectedTable
-          : tRes.tables[0].name;
-        await loadTableData(p, target);
-      } else {
-        setSelectedTable('');
-        setTableRows([]);
+      if (tRes.tables.length > 0 && selectedTable) {
+        if (tRes.tables.some((tbl) => tbl.name === selectedTable)) {
+          await loadTableData(p, selectedTable);
+        } else {
+          setSelectedTable('');
+          setTableRows([]);
+        }
       }
 
       if (bRes.buckets.length > 0) {
@@ -418,6 +459,65 @@ export default function DeveloperDashboardPage() {
     }
   }
 
+  function handleSaveCurrentQuery() {
+    if (!sqlQuery.trim()) return;
+    const item: SavedQuery = {
+      id: `${Date.now()}`,
+      name: sqlTitle.trim() || `Query ${savedQueries.length + 1}`,
+      sql: sqlQuery,
+    };
+    const next = [item, ...savedQueries.filter((q) => q.name !== item.name)].slice(0, 20);
+    setSavedQueries(next);
+    window.localStorage.setItem('stackwire_saved_queries', JSON.stringify(next));
+    flashStatus(`Saved "${item.name}"`);
+  }
+
+  async function handleSaveInlineCell() {
+    if (!activeProj || !selectedTable || !editingCell) return;
+    const colDef = activeTableMeta?.columns?.find((c) => c.name === editingCell.col);
+    let parsedVal: unknown = editingCell.value;
+    if (colDef?.type === 'integer' || colDef?.type === 'bigint' || colDef?.type === 'numeric') {
+      parsedVal = Number(editingCell.value);
+    } else if (colDef?.type === 'boolean') {
+      parsedVal = editingCell.value === 'true';
+    } else if (colDef?.type === 'jsonb') {
+      try {
+        parsedVal = JSON.parse(editingCell.value);
+      } catch {
+        flashStatus('Invalid JSON');
+        return;
+      }
+    }
+    await apiFetch(`/v1/rest/${selectedTable}?id=eq.${editingCell.rowId}`, {
+      method: 'PATCH',
+      apiKey: activeProj.serviceKey,
+      body: JSON.stringify({ [editingCell.col]: parsedVal }),
+    });
+    setEditingCell(null);
+    await loadTableData(activeProj, selectedTable);
+    flashStatus('Updated cell');
+  }
+
+  function exportTableCsv() {
+    if (!selectedTable || tableRows.length === 0) return;
+    const headers = Object.keys(tableRows[0]);
+    const csvLines = [
+      headers.join(','),
+      ...tableRows.map((r) =>
+        headers
+          .map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedTable}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleUpgrade(planTier: 'free' | 'pro' | 'custom') {
     if (planTier !== 'free') {
       try {
@@ -449,6 +549,7 @@ export default function DeveloperDashboardPage() {
     light: {
       shell: 'bg-[#f8f7f4] text-[#1c1917]',
       rail: 'border-[#e7e5e4] bg-[#ffffff]',
+      subSidebar: 'border-[#e7e5e4] bg-[#fcfbf8]',
       header: 'border-[#e7e5e4] bg-[#ffffff]',
       card: 'border-[#e7e5e4] bg-[#ffffff] shadow-sm',
       subcard: 'border-[#e7e5e4] bg-[#f5f4ef]',
@@ -458,12 +559,13 @@ export default function DeveloperDashboardPage() {
       codeBg: 'bg-[#f5f4ef] text-emerald-700 border border-[#e7e5e4]',
       rowHover: 'hover:bg-[#f5f4ef]',
       border: 'border-[#e7e5e4]',
-      navIdle: 'text-[#78716c] hover:bg-[#f5f4ef] hover:text-[#1c1917]',
-      navActive: 'bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-600/30',
+      navIdle: 'text-[#615e55] hover:bg-[#f5f4ef] hover:text-[#1c1917]',
+      navActive: 'bg-emerald-500/15 text-emerald-700 font-semibold',
     },
     dark: {
       shell: 'bg-[#121212] text-zinc-100',
       rail: 'border-zinc-800 bg-[#171717]',
+      subSidebar: 'border-zinc-800 bg-[#151515]',
       header: 'border-zinc-800 bg-[#171717]',
       card: 'border-zinc-800 bg-[#1c1c1c]',
       subcard: 'border-zinc-800 bg-[#121212]',
@@ -474,11 +576,12 @@ export default function DeveloperDashboardPage() {
       rowHover: 'hover:bg-zinc-800/40',
       border: 'border-zinc-800',
       navIdle: 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100',
-      navActive: 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40',
+      navActive: 'bg-emerald-500/15 text-emerald-400 font-semibold',
     },
     black: {
       shell: 'bg-[#000000] text-zinc-100',
       rail: 'border-zinc-900 bg-[#050505]',
+      subSidebar: 'border-zinc-900 bg-[#040404]',
       header: 'border-zinc-900 bg-[#050505]',
       card: 'border-zinc-800/80 bg-[#09090b]',
       subcard: 'border-zinc-900 bg-[#000000]',
@@ -489,9 +592,20 @@ export default function DeveloperDashboardPage() {
       rowHover: 'hover:bg-zinc-900/70',
       border: 'border-zinc-900',
       navIdle: 'text-zinc-500 hover:bg-zinc-900 hover:text-white',
-      navActive: 'bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40',
+      navActive: 'bg-emerald-500/15 text-emerald-400 font-semibold',
     },
   }[theme];
+
+  const filteredTables = useMemo(
+    () => tables.filter((tbl) => tbl.name.toLowerCase().includes(tableSearch.toLowerCase())),
+    [tables, tableSearch]
+  );
+
+  const filteredRows = useMemo(() => {
+    if (!rowSearch.trim()) return tableRows;
+    const q = rowSearch.toLowerCase();
+    return tableRows.filter((r) => JSON.stringify(r).toLowerCase().includes(q));
+  }, [tableRows, rowSearch]);
 
   if (!token || !dev) {
     return (
@@ -619,90 +733,165 @@ export default function DeveloperDashboardPage() {
       ? Object.keys(tableRows[0])
       : ['id', ...tableColumns.map((c) => c.name), 'created_at'];
   const sqlHeaders = sqlRows && sqlRows.length > 0 ? Object.keys(sqlRows[0]) : [];
+  const sqlLineNumbers = sqlQuery.split('\n').map((_, idx) => idx + 1);
+
+  const navGroups: Array<{
+    group: string;
+    items: Array<{ id: DashTab; icon: any; label: string }>;
+  }> = [
+    {
+      group: 'Core',
+      items: [
+        { id: 'overview', icon: Home, label: 'Project Overview' },
+        { id: 'tables', icon: Table2, label: 'Table Editor' },
+        { id: 'sql', icon: Terminal, label: 'SQL Editor' },
+      ],
+    },
+    {
+      group: 'Platform',
+      items: [
+        { id: 'auth', icon: Users, label: 'Authentication' },
+        { id: 'storage', icon: FolderOpen, label: 'Storage' },
+        { id: 'functions', icon: Cpu, label: 'Edge Functions' },
+        { id: 'docs', icon: BookOpen, label: 'API Docs & MCP' },
+      ],
+    },
+    {
+      group: 'Workspace',
+      items: [
+        { id: 'billing', icon: CreditCard, label: 'Billing & Logs' },
+        { id: 'settings', icon: Settings, label: 'Project Settings' },
+      ],
+    },
+  ];
 
   return (
     <div className={`flex min-h-screen ${t.shell}`}>
-      {/* Slim Studio Icon Rail */}
-      <aside className={`flex w-16 flex-col items-center border-r py-4 ${t.rail}`}>
+      {/* Expandable Navigation Rail */}
+      <aside
+        className={`flex flex-col border-r py-3 transition-all duration-200 ${t.rail} ${
+          navExpanded ? 'w-56 px-3' : 'w-14 items-center px-2'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setTab('overview')}
           title="Stackwire Studio Overview"
-          className="mb-6 flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500"
+          className={`mb-4 flex items-center gap-2.5 rounded-lg p-1.5 text-emerald-500 ${
+            navExpanded ? 'w-full' : 'justify-center'
+          }`}
         >
-          <Database className="h-5 w-5" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15">
+            <Database className="h-4 w-4" />
+          </div>
+          {navExpanded && <span className={`text-sm font-bold ${t.heading}`}>Stackwire</span>}
         </button>
-        <nav className="flex flex-1 flex-col gap-1.5">
-          {[
-            { id: 'overview', icon: Home, label: 'Project Overview' },
-            { id: 'tables', icon: Table2, label: 'Table Editor' },
-            { id: 'sql', icon: Terminal, label: 'SQL Editor' },
-            { id: 'auth', icon: Users, label: 'Authentication' },
-            { id: 'storage', icon: FolderOpen, label: 'Storage' },
-            { id: 'functions', icon: Cpu, label: 'Edge Functions' },
-            { id: 'docs', icon: BookOpen, label: 'API Docs & MCP' },
-            { id: 'billing', icon: CreditCard, label: 'Logs & Plan ($19 Pro)' },
-            { id: 'settings', icon: Settings, label: 'Project Settings' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              title={item.label}
-              onClick={() => setTab(item.id as DashTab)}
-              className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${
-                tab === item.id ? t.navActive : t.navIdle
-              }`}
-            >
-              <item.icon className="h-4 w-4" />
-            </button>
+
+        <nav className="flex flex-1 flex-col gap-4 overflow-y-auto">
+          {navGroups.map((g) => (
+            <div key={g.group} className="space-y-1">
+              {navExpanded && (
+                <div className={`px-2 text-[10px] font-bold uppercase tracking-wider ${t.muted}`}>
+                  {g.group}
+                </div>
+              )}
+              {g.items.map((item) => (
+                <button
+                  key={item.id}
+                  title={item.label}
+                  onClick={() => setTab(item.id)}
+                  className={`flex h-9 items-center gap-2.5 rounded-lg text-xs transition ${
+                    navExpanded ? 'w-full px-2.5' : 'w-9 justify-center'
+                  } ${tab === item.id ? t.navActive : t.navIdle}`}
+                >
+                  <item.icon className="h-4 w-4 shrink-0" />
+                  {navExpanded && <span className="truncate">{item.label}</span>}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
-        <button
-          title="Sign Out"
-          onClick={() => {
-            window.localStorage.removeItem('msb_dev_token');
-            setToken('');
-            setDev(null);
-          }}
-          className={`flex h-10 w-10 items-center justify-center rounded-lg hover:text-rose-400 ${t.navIdle}`}
-        >
-          <LogOut className="h-4 w-4" />
-        </button>
+
+        <div className={`mt-2 space-y-1 border-t pt-2 ${t.border}`}>
+          <button
+            type="button"
+            title={navExpanded ? 'Collapse Sidebar' : 'Expand Sidebar'}
+            onClick={() => setNavExpanded((e) => !e)}
+            className={`flex h-9 items-center gap-2.5 rounded-lg text-xs ${
+              navExpanded ? 'w-full px-2.5' : 'w-9 justify-center'
+            } ${t.navIdle}`}
+          >
+            {navExpanded ? (
+              <PanelLeftClose className="h-4 w-4 shrink-0" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4 shrink-0" />
+            )}
+            {navExpanded && <span>Collapse</span>}
+          </button>
+          <button
+            title="Sign Out"
+            onClick={() => {
+              window.localStorage.removeItem('msb_dev_token');
+              setToken('');
+              setDev(null);
+            }}
+            className={`flex h-9 items-center gap-2.5 rounded-lg text-xs hover:text-rose-400 ${
+              navExpanded ? 'w-full px-2.5' : 'w-9 justify-center'
+            } ${t.navIdle}`}
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            {navExpanded && <span>Sign Out</span>}
+          </button>
+        </div>
       </aside>
 
       {/* Main Workspace */}
       <div className="flex flex-1 flex-col min-w-0">
-        {/* Top Project Bar */}
-        <header className={`flex flex-wrap items-center justify-between gap-3 border-b px-6 py-3 ${t.header}`}>
-          <div className="flex flex-wrap items-center gap-3">
-            <span className={`text-xs font-semibold ${t.muted}`}>{dev.email}</span>
-            <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold uppercase text-emerald-500">
-              {dev.planTier} ({dev.planTier === 'pro' ? '$19/mo' : dev.planTier === 'custom' ? '$49/mo' : '$0/mo'})
+        {/* Top Breadcrumb Bar */}
+        <header className={`flex flex-wrap items-center justify-between gap-3 border-b px-5 py-2.5 ${t.header}`}>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className={`font-semibold ${t.heading}`}>{dev.email}</span>
+            <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-500">
+              {dev.planTier}
             </span>
+            <span className={t.muted}>/</span>
             <select
               value={activeProj?.id ?? ''}
               onChange={(e) => {
                 const found = projects.find((p) => p.id === e.target.value) ?? null;
                 setActiveProj(found);
               }}
-              className={`rounded-lg border px-3 py-1.5 text-xs ${t.input}`}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${t.input}`}
             >
-              {projects.length === 0 && <option value="">Create your first project &rarr;</option>}
+              {projects.length === 0 && <option value="">No projects yet</option>}
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
               ))}
             </select>
+            <span className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-500">
+              production
+            </span>
+
+            {activeProj && (
+              <button
+                onClick={() => setConnectOpen(true)}
+                className={`ml-1 flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium ${t.card}`}
+              >
+                <Plug className="h-3 w-3 text-emerald-500" />
+                Connect
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {statusMsg && <span className="text-xs font-medium text-emerald-500">{statusMsg}</span>}
 
-            {/* Light / Dark / Pure Black Switcher */}
+            {/* Light / Dark / Black Switcher */}
             <div className={`flex items-center rounded-lg border p-0.5 text-[11px] ${t.subcard}`}>
               <button
                 type="button"
-                title="Light Mode"
                 onClick={() => changeTheme('light')}
                 className={`flex items-center gap-1 rounded px-2 py-1 ${
                   theme === 'light' ? 'bg-emerald-500 font-bold text-zinc-950' : t.muted
@@ -713,7 +902,6 @@ export default function DeveloperDashboardPage() {
               </button>
               <button
                 type="button"
-                title="Dark Mode"
                 onClick={() => changeTheme('dark')}
                 className={`flex items-center gap-1 rounded px-2 py-1 ${
                   theme === 'dark' ? 'bg-emerald-500 font-bold text-zinc-950' : t.muted
@@ -724,7 +912,6 @@ export default function DeveloperDashboardPage() {
               </button>
               <button
                 type="button"
-                title="Pitch Black Mode"
                 onClick={() => changeTheme('black')}
                 className={`rounded px-2 py-1 ${
                   theme === 'black' ? 'bg-emerald-500 font-bold text-zinc-950' : t.muted
@@ -734,53 +921,53 @@ export default function DeveloperDashboardPage() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateProject} className="flex gap-2">
+            <form onSubmit={handleCreateProject} className="flex gap-1.5">
               <input
                 required
                 placeholder="New project name"
                 value={newProjName}
                 onChange={(e) => setNewProjName(e.target.value)}
-                className={`w-36 rounded-lg border px-2.5 py-1.5 text-xs ${t.input}`}
+                className={`w-32 rounded-lg border px-2.5 py-1 text-xs ${t.input}`}
               />
-              <button className="flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400">
+              <button className="flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1 text-xs font-bold text-zinc-950 hover:bg-emerald-400">
                 <Plus className="h-3.5 w-3.5" />
-                New Project
+                New
               </button>
             </form>
-            <button
-              onClick={() => setTab('billing')}
-              className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-500"
-            >
-              Pro $19/mo
-            </button>
+
             <Link
               href="/"
-              className={`rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
-              title="Go to Landing Page (keeps you signed in)"
+              className={`rounded-lg border px-2.5 py-1 text-xs ${t.card}`}
+              title="Go to Landing Page (stays signed in)"
             >
               Home
             </Link>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-6">
+        {/* Main Content Area */}
+        <main className="flex-1 overflow-y-auto">
           {!activeProj && tab !== 'billing' ? (
-            <div className={`rounded-2xl border p-10 text-center ${t.card}`}>
-              <h2 className={`text-lg font-bold ${t.heading}`}>Welcome to Stackwire Studio</h2>
-              <p className={`mt-2 text-xs ${t.muted}`}>
-                Create your first project in the top bar to provision your Postgres database, Auth,
-                Storage, Edge Functions, and MCP keys.
-              </p>
+            <div className="p-6">
+              <div className={`rounded-2xl border p-10 text-center ${t.card}`}>
+                <h2 className={`text-lg font-bold ${t.heading}`}>Welcome to Stackwire Studio</h2>
+                <p className={`mt-2 text-xs ${t.muted}`}>
+                  Create your first project in the top bar to provision your Postgres database,
+                  Auth, Storage, Edge Functions, and MCP keys.
+                </p>
+              </div>
             </div>
           ) : (
             <>
               {/* OVERVIEW */}
               {tab === 'overview' && activeProj && (
-                <div className="space-y-6">
+                <div className="p-6 space-y-6">
                   <div className="flex items-center justify-between">
                     <div>
                       <h1 className={`text-xl font-bold ${t.heading}`}>{activeProj.name}</h1>
-                      <p className={`text-xs ${t.muted}`}>Slug: {activeProj.slug}</p>
+                      <p className={`text-xs ${t.muted}`}>
+                        Project ID: <span className="font-mono">{activeProj.id}</span>
+                      </p>
                     </div>
                     <button
                       onClick={() => setTab('settings')}
@@ -793,15 +980,19 @@ export default function DeveloperDashboardPage() {
 
                   <div className="grid gap-4 sm:grid-cols-4">
                     {[
-                      ['Database Tables', usage?.tablesCount ?? 0],
-                      ['Auth Users', usage?.usersCount ?? 0],
-                      ['Storage Used', `${((usage?.storageBytes ?? 0) / 1024).toFixed(1)} KB`],
-                      ['API Requests', usage?.apiRequests ?? 0],
-                    ].map(([label, val]) => (
-                      <div key={String(label)} className={`rounded-xl border p-4 ${t.card}`}>
+                      ['Database Tables', usage?.tablesCount ?? 0, 'tables'],
+                      ['Auth Users', usage?.usersCount ?? 0, 'auth'],
+                      ['Storage Used', `${((usage?.storageBytes ?? 0) / 1024).toFixed(1)} KB`, 'storage'],
+                      ['API Requests', usage?.apiRequests ?? 0, 'billing'],
+                    ].map(([label, val, dest]) => (
+                      <button
+                        key={String(label)}
+                        onClick={() => setTab(dest as DashTab)}
+                        className={`rounded-xl border p-4 text-left transition hover:border-emerald-500/50 ${t.card}`}
+                      >
                         <div className={`text-xs ${t.muted}`}>{label}</div>
                         <div className={`mt-1 text-2xl font-bold ${t.heading}`}>{val}</div>
-                      </div>
+                      </button>
                     ))}
                   </div>
 
@@ -874,69 +1065,57 @@ export default function DeveloperDashboardPage() {
                 </div>
               )}
 
-              {/* TABLE EDITOR */}
+              {/* TABLE EDITOR (2-PANE + SLIDE-OVER DESIGNER) */}
               {tab === 'tables' && activeProj && (
-                <div className="space-y-4">
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const columns = newTableCols.split(',').map((pair) => {
-                        const [name, type = 'text'] = pair.trim().split(':');
-                        return { name: name.trim(), type: type.trim() as any, nullable: true };
-                      });
-                      await apiFetch('/v1/tables', {
-                        method: 'POST',
-                        apiKey: activeProj.serviceKey,
-                        body: JSON.stringify({ name: newTableName.trim(), columns }),
-                      });
-                      const createdName = newTableName.trim();
-                      setNewTableName('');
-                      await loadProjectWorkspace(activeProj);
-                      await loadTableData(activeProj, createdName);
-                      flashStatus(`Created table "${createdName}"`);
-                    }}
-                    className={`flex flex-wrap items-center gap-2 rounded-xl border p-4 ${t.card}`}
-                  >
-                    <input
-                      required
-                      placeholder="New table name (e.g. courses)"
-                      value={newTableName}
-                      onChange={(e) => setNewTableName(e.target.value)}
-                      className={`w-52 rounded-lg border px-3 py-1.5 text-xs ${t.input}`}
-                    />
-                    <input
-                      required
-                      placeholder="Columns (title:text, price:integer, active:boolean)"
-                      value={newTableCols}
-                      onChange={(e) => setNewTableCols(e.target.value)}
-                      className={`flex-1 min-w-[240px] rounded-lg border px-3 py-1.5 font-mono text-xs ${t.input}`}
-                    />
-                    <button className="flex items-center gap-1 rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400">
-                      <Plus className="h-3.5 w-3.5" />
-                      Create Table
-                    </button>
-                  </form>
+                <div className="flex min-h-[calc(100vh-53px)]">
+                  {/* Secondary Left Sidebar */}
+                  <div className={`w-64 shrink-0 border-r p-3 space-y-3 ${t.subSidebar}`}>
+                    <div className="flex items-center justify-between px-1">
+                      <span className={`text-sm font-bold ${t.heading}`}>Table Editor</span>
+                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-mono ${t.subcard} ${t.muted}`}>
+                        public
+                      </span>
+                    </div>
 
-                  <div className="grid gap-4 lg:grid-cols-4">
-                    {/* Table List */}
-                    <div className={`rounded-xl border p-3 space-y-1 ${t.card}`}>
-                      <div className={`px-2 py-1 text-[11px] font-bold uppercase tracking-wider ${t.muted}`}>
-                        Tables ({tables.length})
-                      </div>
-                      {tables.map((tbl) => (
+                    <button
+                      onClick={() => {
+                        setNewTableName('');
+                        setNewTableCols([
+                          { name: 'title', type: 'text', nullable: false },
+                          { name: 'is_published', type: 'boolean', nullable: true },
+                        ]);
+                        setNewTableDrawerOpen(true);
+                      }}
+                      className={`flex w-full items-center justify-center gap-1.5 rounded-lg border py-1.5 text-xs font-semibold transition hover:border-emerald-500/60 ${t.card}`}
+                    >
+                      <Plus className="h-3.5 w-3.5 text-emerald-500" />
+                      New table
+                    </button>
+
+                    <div className="relative">
+                      <Search className={`absolute left-2.5 top-2 h-3.5 w-3.5 ${t.muted}`} />
+                      <input
+                        placeholder="Search tables..."
+                        value={tableSearch}
+                        onChange={(e) => setTableSearch(e.target.value)}
+                        className={`w-full rounded-lg border py-1.5 pl-8 pr-2 text-xs ${t.input}`}
+                      />
+                    </div>
+
+                    <div className="space-y-0.5">
+                      {filteredTables.map((tbl) => (
                         <div
                           key={tbl.id}
-                          className={`flex items-center justify-between rounded-lg px-2.5 py-2 text-xs ${
-                            selectedTable === tbl.name
-                              ? 'bg-emerald-500/15 font-semibold text-emerald-500'
-                              : `${t.rowHover}`
+                          className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs ${
+                            selectedTable === tbl.name ? t.navActive : t.rowHover
                           }`}
                         >
                           <button
                             onClick={() => loadTableData(activeProj, tbl.name)}
-                            className="flex-1 text-left truncate"
+                            className="flex flex-1 items-center gap-2 truncate text-left"
                           >
-                            {tbl.name}
+                            <Table2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                            <span className="truncate">{tbl.name}</span>
                           </button>
                           <button
                             title={`Delete ${tbl.name}`}
@@ -946,33 +1125,89 @@ export default function DeveloperDashboardPage() {
                                 method: 'DELETE',
                                 apiKey: activeProj.serviceKey,
                               });
+                              if (selectedTable === tbl.name) {
+                                setSelectedTable('');
+                                setTableRows([]);
+                              }
                               flashStatus(`Deleted table "${tbl.name}"`);
                               await loadProjectWorkspace(activeProj);
                             }}
-                            className={`ml-2 hover:text-rose-400 ${t.muted}`}
+                            className={`opacity-0 group-hover:opacity-100 hover:text-rose-400 ${t.muted}`}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
                       ))}
-                      {tables.length === 0 && (
-                        <div className={`px-2 py-4 text-xs ${t.muted}`}>No tables yet. Create one above.</div>
+                      {filteredTables.length === 0 && (
+                        <div className={`px-2 py-6 text-center text-xs ${t.muted}`}>
+                          No tables found.
+                        </div>
                       )}
                     </div>
+                  </div>
 
-                    {/* Spreadsheet Grid */}
-                    <div className={`lg:col-span-3 rounded-xl border p-4 space-y-3 ${t.card}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <h3 className={`text-sm font-bold ${t.heading}`}>
-                            {selectedTable || 'Select a table'}
-                          </h3>
-                          {selectedTable && (
-                            <span className={`text-xs ${t.muted}`}>({tableRows.length} rows)</span>
-                          )}
+                  {/* Table Main Workspace */}
+                  <div className="flex-1 min-w-0 p-6">
+                    {!selectedTable ? (
+                      <div className="max-w-3xl space-y-6">
+                        <button
+                          onClick={() => setNewTableDrawerOpen(true)}
+                          className={`flex items-start gap-3 rounded-xl border p-5 text-left transition hover:border-emerald-500/60 ${t.card}`}
+                        >
+                          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
+                            <Table2 className="h-4 w-4" />
+                          </div>
+                          <div>
+                            <div className={`text-sm font-bold ${t.heading}`}>Create a table</div>
+                            <div className={`mt-0.5 text-xs ${t.muted}`}>
+                              Design and create a new Postgres table with visual columns
+                            </div>
+                          </div>
+                        </button>
+
+                        <div className="space-y-2">
+                          <h3 className={`text-xs font-semibold ${t.muted}`}>Tables in project</h3>
+                          <div className={`rounded-xl border p-4 ${t.card}`}>
+                            {tables.length === 0 ? (
+                              <div className={`py-6 text-center text-xs ${t.muted}`}>
+                                No tables yet. Click &ldquo;Create a table&rdquo; above to start.
+                              </div>
+                            ) : (
+                              <div className="grid gap-2 sm:grid-cols-2">
+                                {tables.map((tbl) => (
+                                  <button
+                                    key={tbl.id}
+                                    onClick={() => loadTableData(activeProj, tbl.name)}
+                                    className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${t.subcard} hover:border-emerald-500/50`}
+                                  >
+                                    <span className="font-medium">{tbl.name}</span>
+                                    <span className={t.muted}>
+                                      {(tbl.columns ?? []).length} cols
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        {selectedTable && (
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {/* Grid Toolbar */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
+                            <h2 className={`text-sm font-bold ${t.heading}`}>{selectedTable}</h2>
+                            <span className={`text-xs ${t.muted}`}>
+                              ({filteredRows.length} rows &bull; double-click cell to edit)
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              placeholder="Filter rows..."
+                              value={rowSearch}
+                              onChange={(e) => setRowSearch(e.target.value)}
+                              className={`w-44 rounded-lg border px-2.5 py-1 text-xs ${t.input}`}
+                            />
                             <button
                               onClick={() => {
                                 setNewRowValues({});
@@ -981,12 +1216,19 @@ export default function DeveloperDashboardPage() {
                               className="flex items-center gap-1 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-zinc-950"
                             >
                               <Plus className="h-3.5 w-3.5" />
-                              Insert Row
+                              Insert row
+                            </button>
+                            <button
+                              onClick={exportTableCsv}
+                              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              CSV
                             </button>
                             <button
                               onClick={() => loadTableData(activeProj, selectedTable)}
                               className={`rounded-lg border p-1.5 ${t.card}`}
-                              title="Refresh rows"
+                              title="Refresh"
                             >
                               <RefreshCw className="h-3.5 w-3.5" />
                             </button>
@@ -994,264 +1236,409 @@ export default function DeveloperDashboardPage() {
                               onClick={() => setTableJsonMode((j) => !j)}
                               className={`rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
                             >
-                              {tableJsonMode ? 'Grid View' : 'JSON'}
+                              {tableJsonMode ? 'Grid' : 'JSON'}
                             </button>
+                          </div>
+                        </div>
+
+                        {showInsertRow && (
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              const payload: Record<string, unknown> = {};
+                              for (const col of tableColumns) {
+                                const raw = newRowValues[col.name];
+                                if (raw === undefined || raw === '') continue;
+                                if (col.type === 'integer' || col.type === 'bigint' || col.type === 'numeric') {
+                                  payload[col.name] = Number(raw);
+                                } else if (col.type === 'boolean') {
+                                  payload[col.name] = raw === 'true';
+                                } else if (col.type === 'jsonb') {
+                                  payload[col.name] = JSON.parse(raw);
+                                } else {
+                                  payload[col.name] = raw;
+                                }
+                              }
+                              await apiFetch(`/v1/rest/${selectedTable}`, {
+                                method: 'POST',
+                                apiKey: activeProj.serviceKey,
+                                body: JSON.stringify(payload),
+                              });
+                              setShowInsertRow(false);
+                              await loadTableData(activeProj, selectedTable);
+                              flashStatus(`Inserted row into "${selectedTable}"`);
+                            }}
+                            className={`rounded-xl border p-3 space-y-2 ${t.card}`}
+                          >
+                            <div className="grid gap-2 sm:grid-cols-3">
+                              {tableColumns.map((col) => (
+                                <div key={col.name}>
+                                  <label className={`block text-[11px] mb-1 ${t.muted}`}>
+                                    {col.name} ({col.type})
+                                  </label>
+                                  <input
+                                    placeholder={col.type === 'boolean' ? 'true / false' : col.type}
+                                    value={newRowValues[col.name] ?? ''}
+                                    onChange={(e) =>
+                                      setNewRowValues((prev) => ({ ...prev, [col.name]: e.target.value }))
+                                    }
+                                    className={`w-full rounded border px-2.5 py-1 text-xs ${t.input}`}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setShowInsertRow(false)}
+                                className={`rounded px-3 py-1 text-xs ${t.muted}`}
+                              >
+                                Cancel
+                              </button>
+                              <button className="rounded bg-emerald-500 px-3 py-1 text-xs font-bold text-zinc-950">
+                                Save Row
+                              </button>
+                            </div>
+                          </form>
+                        )}
+
+                        {tableJsonMode ? (
+                          <pre className={`max-h-[70vh] overflow-auto rounded-lg p-3 font-mono text-xs ${t.codeBg}`}>
+                            {JSON.stringify(filteredRows, null, 2)}
+                          </pre>
+                        ) : (
+                          <div className={`overflow-x-auto rounded-xl border ${t.card}`}>
+                            <table className="w-full text-left text-xs">
+                              <thead className={`border-b ${t.subcard} ${t.border}`}>
+                                <tr>
+                                  {gridHeaders.map((h) => (
+                                    <th key={h} className={`px-3 py-2 font-semibold ${t.muted}`}>
+                                      {h}
+                                    </th>
+                                  ))}
+                                  {filteredRows.length > 0 && <th className="px-3 py-2 w-10" />}
+                                </tr>
+                              </thead>
+                              <tbody className={`divide-y ${t.border}`}>
+                                {filteredRows.map((row, idx) => {
+                                  const rowId = String(row.id ?? '');
+                                  return (
+                                    <tr key={rowId || idx} className={t.rowHover}>
+                                      {gridHeaders.map((h) => {
+                                        const isEditable =
+                                          Boolean(rowId) &&
+                                          h !== 'id' &&
+                                          h !== 'created_at' &&
+                                          h !== 'updated_at';
+                                        const isEditing =
+                                          editingCell?.rowId === rowId && editingCell?.col === h;
+                                        return (
+                                          <td
+                                            key={h}
+                                            onDoubleClick={() => {
+                                              if (!isEditable) return;
+                                              setEditingCell({
+                                                rowId,
+                                                col: h,
+                                                value:
+                                                  row[h] === null || row[h] === undefined
+                                                    ? ''
+                                                    : typeof row[h] === 'object'
+                                                      ? JSON.stringify(row[h])
+                                                      : String(row[h]),
+                                              });
+                                            }}
+                                            className={`px-3 py-2 font-mono max-w-[220px] truncate ${
+                                              isEditable ? 'cursor-pointer' : ''
+                                            }`}
+                                          >
+                                            {isEditing ? (
+                                              <input
+                                                autoFocus
+                                                value={editingCell.value}
+                                                onChange={(e) =>
+                                                  setEditingCell((prev) =>
+                                                    prev ? { ...prev, value: e.target.value } : null
+                                                  )
+                                                }
+                                                onBlur={handleSaveInlineCell}
+                                                onKeyDown={(e) => {
+                                                  if (e.key === 'Enter') handleSaveInlineCell();
+                                                  if (e.key === 'Escape') setEditingCell(null);
+                                                }}
+                                                className={`w-full rounded border px-1.5 py-0.5 text-xs ${t.input}`}
+                                              />
+                                            ) : row[h] === null || row[h] === undefined ? (
+                                              <span className={t.muted}>NULL</span>
+                                            ) : typeof row[h] === 'object' ? (
+                                              JSON.stringify(row[h])
+                                            ) : (
+                                              String(row[h])
+                                            )}
+                                          </td>
+                                        );
+                                      })}
+                                      <td className="px-3 py-2 text-right">
+                                        {rowId ? (
+                                          <button
+                                            title="Delete row"
+                                            onClick={async () => {
+                                              await apiFetch(`/v1/rest/${selectedTable}?id=eq.${rowId}`, {
+                                                method: 'DELETE',
+                                                apiKey: activeProj.serviceKey,
+                                              });
+                                              await loadTableData(activeProj, selectedTable);
+                                            }}
+                                            className={`hover:text-rose-400 ${t.muted}`}
+                                          >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                          </button>
+                                        ) : null}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                                {filteredRows.length === 0 && (
+                                  <tr>
+                                    <td
+                                      colSpan={gridHeaders.length + 1}
+                                      className={`px-3 py-8 text-center ${t.muted}`}
+                                    >
+                                      No rows yet. Click &ldquo;Insert row&rdquo; to add one.
+                                    </td>
+                                  </tr>
+                                )}
+                              </tbody>
+                            </table>
                           </div>
                         )}
                       </div>
-
-                      {showInsertRow && selectedTable && (
-                        <form
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            const payload: Record<string, unknown> = {};
-                            for (const col of tableColumns) {
-                              const raw = newRowValues[col.name];
-                              if (raw === undefined || raw === '') continue;
-                              if (col.type === 'integer' || col.type === 'bigint' || col.type === 'numeric') {
-                                payload[col.name] = Number(raw);
-                              } else if (col.type === 'boolean') {
-                                payload[col.name] = raw === 'true';
-                              } else if (col.type === 'jsonb') {
-                                payload[col.name] = JSON.parse(raw);
-                              } else {
-                                payload[col.name] = raw;
-                              }
-                            }
-                            await apiFetch(`/v1/rest/${selectedTable}`, {
-                              method: 'POST',
-                              apiKey: activeProj.serviceKey,
-                              body: JSON.stringify(payload),
-                            });
-                            setShowInsertRow(false);
-                            await loadTableData(activeProj, selectedTable);
-                            flashStatus(`Inserted row into "${selectedTable}"`);
-                          }}
-                          className={`rounded-xl border p-3 space-y-2 ${t.subcard}`}
-                        >
-                          <div className="grid gap-2 sm:grid-cols-3">
-                            {tableColumns.map((col) => (
-                              <div key={col.name}>
-                                <label className={`block text-[11px] mb-1 ${t.muted}`}>
-                                  {col.name} ({col.type})
-                                </label>
-                                <input
-                                  placeholder={col.type === 'boolean' ? 'true / false' : col.type}
-                                  value={newRowValues[col.name] ?? ''}
-                                  onChange={(e) =>
-                                    setNewRowValues((prev) => ({ ...prev, [col.name]: e.target.value }))
-                                  }
-                                  className={`w-full rounded border px-2.5 py-1 text-xs ${t.input}`}
-                                />
-                              </div>
-                            ))}
-                          </div>
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setShowInsertRow(false)}
-                              className={`rounded px-3 py-1 text-xs ${t.muted}`}
-                            >
-                              Cancel
-                            </button>
-                            <button className="rounded bg-emerald-500 px-3 py-1 text-xs font-bold text-zinc-950">
-                              Save Row
-                            </button>
-                          </div>
-                        </form>
-                      )}
-
-                      {tableJsonMode ? (
-                        <pre className={`max-h-96 overflow-auto rounded-lg p-3 font-mono text-xs ${t.codeBg}`}>
-                          {JSON.stringify(tableRows, null, 2)}
-                        </pre>
-                      ) : (
-                        <div className={`overflow-x-auto rounded-lg border ${t.border}`}>
-                          <table className="w-full text-left text-xs">
-                            <thead className={`border-b ${t.subcard} ${t.border}`}>
-                              <tr>
-                                {gridHeaders.map((h) => (
-                                  <th key={h} className={`px-3 py-2 font-semibold ${t.muted}`}>
-                                    {h}
-                                  </th>
-                                ))}
-                                {tableRows.length > 0 && <th className="px-3 py-2 w-10" />}
-                              </tr>
-                            </thead>
-                            <tbody className={`divide-y ${t.border}`}>
-                              {tableRows.map((row, idx) => (
-                                <tr key={String(row.id ?? idx)} className={t.rowHover}>
-                                  {gridHeaders.map((h) => (
-                                    <td key={h} className="px-3 py-2 font-mono max-w-[220px] truncate">
-                                      {row[h] === null || row[h] === undefined
-                                        ? 'NULL'
-                                        : typeof row[h] === 'object'
-                                          ? JSON.stringify(row[h])
-                                          : String(row[h])}
-                                    </td>
-                                  ))}
-                                  <td className="px-3 py-2 text-right">
-                                    {row.id ? (
-                                      <button
-                                        title="Delete row"
-                                        onClick={async () => {
-                                          await apiFetch(`/v1/rest/${selectedTable}?id=eq.${row.id}`, {
-                                            method: 'DELETE',
-                                            apiKey: activeProj.serviceKey,
-                                          });
-                                          await loadTableData(activeProj, selectedTable);
-                                        }}
-                                        className={`hover:text-rose-400 ${t.muted}`}
-                                      >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                      </button>
-                                    ) : null}
-                                  </td>
-                                </tr>
-                              ))}
-                              {tableRows.length === 0 && (
-                                <tr>
-                                  <td colSpan={gridHeaders.length + 1} className={`px-3 py-8 text-center ${t.muted}`}>
-                                    {selectedTable
-                                      ? 'No rows in this table yet. Click "Insert Row" to add one.'
-                                      : 'Select or create a table on the left.'}
-                                  </td>
-                                </tr>
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
-                    </div>
+                    )}
                   </div>
                 </div>
               )}
 
-              {/* SQL EDITOR */}
+              {/* SQL EDITOR (2-PANE WITH SAVED QUERIES + LINE NUMBERS) */}
               {tab === 'sql' && activeProj && (
-                <div className="space-y-4">
-                  <div className={`rounded-xl border p-5 space-y-3 ${t.card}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className={`text-sm font-bold ${t.heading}`}>SQL Editor</h3>
-                        {SQL_TEMPLATES.map((tpl) => (
-                          <button
-                            key={tpl.label}
-                            onClick={() => setSqlQuery(tpl.sql)}
-                            className={`rounded-md border px-2 py-1 text-[11px] ${t.subcard} hover:border-emerald-500/50`}
-                          >
-                            {tpl.label}
-                          </button>
-                        ))}
-                      </div>
+                <div className="flex min-h-[calc(100vh-53px)]">
+                  {/* Secondary Left Drawer */}
+                  <div className={`w-64 shrink-0 border-r p-3 space-y-4 ${t.subSidebar}`}>
+                    <div className="flex items-center justify-between px-1">
+                      <span className={`text-sm font-bold ${t.heading}`}>SQL Editor</span>
                       <button
-                        onClick={handleRunSql}
-                        className="flex items-center gap-1 rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+                        onClick={() => {
+                          setSqlTitle(`Query ${savedQueries.length + 1}`);
+                          setSqlQuery('-- Write your SQL here\nSELECT NOW();');
+                        }}
+                        className={`rounded border p-1 ${t.card}`}
+                        title="New Query"
                       >
-                        <Play className="h-3.5 w-3.5" />
-                        Run Query
+                        <Plus className="h-3.5 w-3.5" />
                       </button>
                     </div>
 
-                    <textarea
-                      rows={6}
-                      value={sqlQuery}
-                      onChange={(e) => setSqlQuery(e.target.value)}
-                      onKeyDown={(e) => {
-                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                          e.preventDefault();
-                          handleRunSql();
-                        }
-                      }}
-                      className={`w-full rounded-lg border p-3 font-mono text-xs ${t.input}`}
-                    />
+                    <div className="space-y-1">
+                      <div className={`px-1 text-[10px] font-bold uppercase tracking-wider ${t.muted}`}>
+                        Saved Queries
+                      </div>
+                      {savedQueries.map((q) => (
+                        <div
+                          key={q.id}
+                          className={`group flex items-center justify-between rounded-lg px-2 py-1.5 text-xs ${t.rowHover}`}
+                        >
+                          <button
+                            onClick={() => {
+                              setSqlTitle(q.name);
+                              setSqlQuery(q.sql);
+                            }}
+                            className="flex-1 truncate text-left"
+                          >
+                            {q.name}
+                          </button>
+                          <button
+                            onClick={() => {
+                              const next = savedQueries.filter((x) => x.id !== q.id);
+                              setSavedQueries(next);
+                              window.localStorage.setItem('stackwire_saved_queries', JSON.stringify(next));
+                            }}
+                            className={`opacity-0 group-hover:opacity-100 hover:text-rose-400 ${t.muted}`}
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                      {savedQueries.length === 0 && (
+                        <div className={`px-1 text-[11px] ${t.muted}`}>
+                          No saved queries yet. Click Save to store one.
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className={`px-1 text-[10px] font-bold uppercase tracking-wider ${t.muted}`}>
+                        Templates
+                      </div>
+                      {SQL_TEMPLATES.map((tpl) => (
+                        <button
+                          key={tpl.label}
+                          onClick={() => {
+                            setSqlTitle(tpl.label);
+                            setSqlQuery(tpl.sql);
+                          }}
+                          className={`block w-full rounded-lg px-2 py-1.5 text-left text-xs ${t.rowHover}`}
+                        >
+                          {tpl.label}
+                        </button>
+                      ))}
+                    </div>
 
                     {sqlHistory.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className={t.muted}>History:</span>
+                      <div className="space-y-1">
+                        <div className={`px-1 text-[10px] font-bold uppercase tracking-wider ${t.muted}`}>
+                          Recent
+                        </div>
                         {sqlHistory.map((h, i) => (
                           <button
                             key={i}
                             onClick={() => setSqlQuery(h)}
-                            className={`max-w-[200px] truncate rounded border px-2 py-0.5 font-mono ${t.subcard} ${t.muted}`}
+                            className={`block w-full truncate rounded-lg px-2 py-1 text-left font-mono text-[11px] ${t.muted} ${t.rowHover}`}
                           >
                             {h}
                           </button>
                         ))}
                       </div>
                     )}
+                  </div>
 
-                    {sqlError && (
-                      <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
-                        {sqlError}
+                  {/* SQL Main Area */}
+                  <div className="flex flex-1 flex-col min-w-0">
+                    <div className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 ${t.header}`}>
+                      <input
+                        value={sqlTitle}
+                        onChange={(e) => setSqlTitle(e.target.value)}
+                        className={`rounded border px-2.5 py-1 text-xs font-semibold ${t.input}`}
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={handleSaveCurrentQuery}
+                          className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium ${t.card}`}
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          Save
+                        </button>
+                        <button
+                          onClick={handleRunSql}
+                          className="flex items-center gap-1 rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400"
+                        >
+                          <Play className="h-3.5 w-3.5" />
+                          Run (Ctrl+Enter)
+                        </button>
                       </div>
-                    )}
+                    </div>
 
-                    {sqlRows !== null && (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className={t.muted}>{sqlRows.length} rows returned</span>
-                          <div className="flex gap-1">
-                            <button
-                              onClick={() => setSqlViewMode('table')}
-                              className={`rounded px-2 py-0.5 ${
-                                sqlViewMode === 'table' ? 'bg-emerald-500 text-zinc-950 font-bold' : t.muted
-                              }`}
-                            >
-                              Table
-                            </button>
-                            <button
-                              onClick={() => setSqlViewMode('json')}
-                              className={`rounded px-2 py-0.5 ${
-                                sqlViewMode === 'json' ? 'bg-emerald-500 text-zinc-950 font-bold' : t.muted
-                              }`}
-                            >
-                              JSON
-                            </button>
-                          </div>
+                    {/* Line-Numbered Editor */}
+                    <div className={`flex border-b ${t.border} ${t.subcard}`}>
+                      <div className={`select-none border-r px-3 py-3 text-right font-mono text-xs leading-6 ${t.border} ${t.muted}`}>
+                        {sqlLineNumbers.map((n) => (
+                          <div key={n}>{n}</div>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={10}
+                        value={sqlQuery}
+                        onChange={(e) => setSqlQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                            e.preventDefault();
+                            handleRunSql();
+                          }
+                          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                            e.preventDefault();
+                            handleSaveCurrentQuery();
+                          }
+                        }}
+                        className={`flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-6 focus:outline-none ${t.heading}`}
+                      />
+                    </div>
+
+                    {/* Results Pane */}
+                    <div className="flex-1 p-4 space-y-3">
+                      {sqlError && (
+                        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-400">
+                          {sqlError}
                         </div>
+                      )}
+                      {sqlRows === null && !sqlError && (
+                        <div className={`text-xs ${t.muted}`}>
+                          Click <strong>Run</strong> to execute your query.
+                        </div>
+                      )}
+                      {sqlRows !== null && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className={t.muted}>{sqlRows.length} rows returned</span>
+                            <div className="flex gap-1">
+                              <button
+                                onClick={() => setSqlViewMode('table')}
+                                className={`rounded px-2.5 py-1 ${
+                                  sqlViewMode === 'table' ? 'bg-emerald-500 text-zinc-950 font-bold' : t.muted
+                                }`}
+                              >
+                                Results
+                              </button>
+                              <button
+                                onClick={() => setSqlViewMode('json')}
+                                className={`rounded px-2.5 py-1 ${
+                                  sqlViewMode === 'json' ? 'bg-emerald-500 text-zinc-950 font-bold' : t.muted
+                                }`}
+                              >
+                                JSON
+                              </button>
+                            </div>
+                          </div>
 
-                        {sqlViewMode === 'table' && sqlHeaders.length > 0 ? (
-                          <div className={`overflow-x-auto rounded-lg border ${t.border}`}>
-                            <table className="w-full text-left text-xs">
-                              <thead className={`border-b ${t.subcard} ${t.border}`}>
-                                <tr>
-                                  {sqlHeaders.map((h) => (
-                                    <th key={h} className={`px-3 py-2 font-semibold ${t.muted}`}>
-                                      {h}
-                                    </th>
-                                  ))}
-                                </tr>
-                              </thead>
-                              <tbody className={`divide-y ${t.border}`}>
-                                {sqlRows.map((row, idx) => (
-                                  <tr key={idx} className={t.rowHover}>
+                          {sqlViewMode === 'table' && sqlHeaders.length > 0 ? (
+                            <div className={`overflow-x-auto rounded-lg border ${t.card}`}>
+                              <table className="w-full text-left text-xs">
+                                <thead className={`border-b ${t.subcard} ${t.border}`}>
+                                  <tr>
                                     {sqlHeaders.map((h) => (
-                                      <td key={h} className="px-3 py-2 font-mono max-w-[260px] truncate">
-                                        {typeof row[h] === 'object' && row[h] !== null
-                                          ? JSON.stringify(row[h])
-                                          : String(row[h] ?? 'NULL')}
-                                      </td>
+                                      <th key={h} className={`px-3 py-2 font-semibold ${t.muted}`}>
+                                        {h}
+                                      </th>
                                     ))}
                                   </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        ) : (
-                          <pre className={`max-h-80 overflow-auto rounded-lg p-3 font-mono text-xs ${t.codeBg}`}>
-                            {sqlRaw}
-                          </pre>
-                        )}
-                      </div>
-                    )}
+                                </thead>
+                                <tbody className={`divide-y ${t.border}`}>
+                                  {sqlRows.map((row, idx) => (
+                                    <tr key={idx} className={t.rowHover}>
+                                      {sqlHeaders.map((h) => (
+                                        <td key={h} className="px-3 py-2 font-mono max-w-[260px] truncate">
+                                          {typeof row[h] === 'object' && row[h] !== null
+                                            ? JSON.stringify(row[h])
+                                            : String(row[h] ?? 'NULL')}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          ) : (
+                            <pre className={`max-h-80 overflow-auto rounded-lg p-3 font-mono text-xs ${t.codeBg}`}>
+                              {sqlRaw}
+                            </pre>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
 
               {/* AUTHENTICATION */}
               {tab === 'auth' && activeProj && (
-                <div className="space-y-4">
+                <div className="p-6 space-y-4">
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
@@ -1331,7 +1718,7 @@ export default function DeveloperDashboardPage() {
 
               {/* STORAGE */}
               {tab === 'storage' && activeProj && (
-                <div className="space-y-4">
+                <div className="p-6 space-y-4">
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
@@ -1379,9 +1766,7 @@ export default function DeveloperDashboardPage() {
                           key={b.id}
                           onClick={() => loadBucketFiles(activeProj, b.name)}
                           className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs ${
-                            selectedBucket === b.name
-                              ? 'bg-emerald-500/15 font-semibold text-emerald-500'
-                              : t.rowHover
+                            selectedBucket === b.name ? t.navActive : t.rowHover
                           }`}
                         >
                           <span>{b.name}</span>
@@ -1480,7 +1865,7 @@ export default function DeveloperDashboardPage() {
 
               {/* EDGE FUNCTIONS */}
               {tab === 'functions' && activeProj && (
-                <div className="space-y-4">
+                <div className="p-6 space-y-4">
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
@@ -1569,7 +1954,7 @@ export default function DeveloperDashboardPage() {
 
               {/* API DOCS & MCP */}
               {tab === 'docs' && activeProj && (
-                <div className="space-y-6">
+                <div className="p-6 space-y-6">
                   <div className={`rounded-xl border p-5 space-y-4 ${t.card}`}>
                     <h3 className={`text-sm font-bold ${t.heading}`}>
                       1-Prompt VibeCoder Setup (Bolt, Cursor, ChatGPT, Claude, Gemini)
@@ -1629,7 +2014,7 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
 
               {/* BILLING & LOGS */}
               {tab === 'billing' && (
-                <div className="space-y-6">
+                <div className="p-6 space-y-6">
                   <div className="grid gap-4 sm:grid-cols-3">
                     {[
                       {
@@ -1739,163 +2124,280 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                 </div>
               )}
 
-              {/* PROJECT SETTINGS */}
+              {/* PROJECT SETTINGS (2-PANE SUB-MENU) */}
               {tab === 'settings' && activeProj && (
-                <div className="max-w-3xl space-y-6">
-                  {/* General */}
-                  <div className={`rounded-xl border p-5 space-y-4 ${t.card}`}>
-                    <h3 className={`text-sm font-bold ${t.heading}`}>General Settings</h3>
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        const res = await devFetch<{ project: DevProject }>(
-                          `/v1/dev/projects/${activeProj.id}`,
-                          {
-                            method: 'PATCH',
-                            body: JSON.stringify({ name: renameValue }),
-                          }
-                        );
-                        setProjects((prev) =>
-                          prev.map((p) => (p.id === res.project.id ? res.project : p))
-                        );
-                        setActiveProj(res.project);
-                        flashStatus('Project renamed');
-                      }}
-                      className="flex flex-wrap items-end gap-3"
-                    >
-                      <div className="flex-1 min-w-[200px]">
-                        <label className={`block text-xs mb-1 ${t.muted}`}>Project Name</label>
-                        <input
-                          required
-                          value={renameValue}
-                          onChange={(e) => setRenameValue(e.target.value)}
-                          className={`w-full rounded-lg border px-3 py-2 text-xs ${t.input}`}
-                        />
+                <div className="flex min-h-[calc(100vh-53px)]">
+                  {/* Secondary Settings Sub-Menu */}
+                  <div className={`w-60 shrink-0 border-r p-3 space-y-5 ${t.subSidebar}`}>
+                    <div className={`px-2 text-sm font-bold ${t.heading}`}>Settings</div>
+
+                    <div className="space-y-1">
+                      <div className={`px-2 text-[10px] font-bold uppercase tracking-wider ${t.muted}`}>
+                        Configuration
                       </div>
-                      <button className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950">
-                        Save Name
+                      {[
+                        { id: 'general', label: 'General' },
+                        { id: 'keys', label: 'API Keys' },
+                        { id: 'infra', label: 'Infrastructure & Quotas' },
+                        { id: 'danger', label: 'Danger Zone' },
+                      ].map((s) => (
+                        <button
+                          key={s.id}
+                          onClick={() => setSettingsSection(s.id as SettingsSection)}
+                          className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-xs ${
+                            settingsSection === s.id ? t.navActive : t.navIdle
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="space-y-1 border-t pt-3 ${t.border}">
+                      <div className={`px-2 text-[10px] font-bold uppercase tracking-wider ${t.muted}`}>
+                        Billing
+                      </div>
+                      <button
+                        onClick={() => setTab('billing')}
+                        className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-xs ${t.navIdle}`}
+                      >
+                        Subscription &amp; Usage &rarr;
                       </button>
-                    </form>
-                    <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                      <div>
-                        <span className={t.muted}>Project ID</span>
-                        <code className={`mt-1 block rounded p-2 font-mono ${t.codeBg}`}>{activeProj.id}</code>
-                      </div>
-                      <div>
-                        <span className={t.muted}>Project Slug</span>
-                        <code className={`mt-1 block rounded p-2 font-mono ${t.codeBg}`}>{activeProj.slug}</code>
-                      </div>
                     </div>
                   </div>
 
-                  {/* API Keys & Rotation */}
-                  <div className={`rounded-xl border p-5 space-y-4 ${t.card}`}>
-                    <div className="flex items-center justify-between">
-                      <h3 className={`text-sm font-bold ${t.heading}`}>API Keys &amp; Security</h3>
-                      <button
-                        onClick={async () => {
-                          if (
-                            !window.confirm(
-                              'Rotate Service Role Key? Existing backend apps using the old key will stop working until updated.'
-                            )
-                          )
-                            return;
-                          const res = await devFetch<{ project: DevProject }>(
-                            `/v1/dev/projects/${activeProj.id}/rotate-keys`,
-                            {
-                              method: 'POST',
-                              body: JSON.stringify({ target: 'service' }),
-                            }
-                          );
-                          setProjects((prev) =>
-                            prev.map((p) => (p.id === res.project.id ? res.project : p))
-                          );
-                          setActiveProj(res.project);
-                          flashStatus('Service Role Key rotated');
-                        }}
-                        className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${t.subcard}`}
-                      >
-                        <RotateCw className="h-3.5 w-3.5" />
-                        Rotate Service Key
-                      </button>
-                    </div>
-
-                    <div className="space-y-3 text-xs">
-                      <div>
-                        <div className="mb-1 flex justify-between">
-                          <span className={t.muted}>Anon Public Key</span>
-                          <button
-                            onClick={() => copyText('set-anon', activeProj.anonKey)}
-                            className="text-emerald-500 hover:underline"
-                          >
-                            {copiedId === 'set-anon' ? 'Copied' : 'Copy'}
-                          </button>
+                  {/* Settings Content */}
+                  <div className="flex-1 p-8 max-w-3xl space-y-6">
+                    {settingsSection === 'general' && (
+                      <div className="space-y-6">
+                        <div>
+                          <h1 className={`text-xl font-bold ${t.heading}`}>Project Settings</h1>
+                          <p className={`text-xs ${t.muted}`}>
+                            General configuration, identifiers, and region for {activeProj.name}
+                          </p>
                         </div>
-                        <code className={`block break-all rounded-lg p-2.5 font-mono ${t.codeBg}`}>
-                          {activeProj.anonKey}
-                        </code>
-                      </div>
 
-                      <div>
-                        <div className="mb-1 flex justify-between">
-                          <span className={t.muted}>Service Role Secret Key</span>
-                          <div className="flex gap-3">
-                            <button
-                              onClick={() => setShowServiceKey((s) => !s)}
-                              className="flex items-center gap-1 text-emerald-500 hover:underline"
-                            >
-                              {showServiceKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                              {showServiceKey ? 'Hide' : 'Reveal'}
-                            </button>
-                            <button
-                              onClick={() => copyText('set-service', activeProj.serviceKey)}
-                              className="text-emerald-500 hover:underline"
-                            >
-                              {copiedId === 'set-service' ? 'Copied' : 'Copy'}
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            const res = await devFetch<{ project: DevProject }>(
+                              `/v1/dev/projects/${activeProj.id}`,
+                              {
+                                method: 'PATCH',
+                                body: JSON.stringify({ name: renameValue }),
+                              }
+                            );
+                            setProjects((prev) =>
+                              prev.map((p) => (p.id === res.project.id ? res.project : p))
+                            );
+                            setActiveProj(res.project);
+                            flashStatus('Saved project changes');
+                          }}
+                          className={`rounded-xl border divide-y ${t.card} ${t.border}`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                            <div>
+                              <div className={`text-xs font-semibold ${t.heading}`}>Project name</div>
+                              <div className={`text-[11px] ${t.muted}`}>
+                                Displayed throughout the Studio dashboard.
+                              </div>
+                            </div>
+                            <input
+                              required
+                              value={renameValue}
+                              onChange={(e) => setRenameValue(e.target.value)}
+                              className={`w-64 rounded-lg border px-3 py-1.5 text-xs ${t.input}`}
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                            <div>
+                              <div className={`text-xs font-semibold ${t.heading}`}>Project ID</div>
+                              <div className={`text-[11px] ${t.muted}`}>
+                                Reference used in APIs and URLs.
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <code className={`rounded border px-3 py-1.5 font-mono text-xs ${t.codeBg}`}>
+                                {activeProj.id}
+                              </code>
+                              <button
+                                type="button"
+                                onClick={() => copyText('pid', activeProj.id)}
+                                className={`rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
+                              >
+                                {copiedId === 'pid' ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-4 p-5">
+                            <div>
+                              <div className={`text-xs font-semibold ${t.heading}`}>Project region</div>
+                              <div className={`text-[11px] ${t.muted}`}>Southeast Asia (Singapore)</div>
+                            </div>
+                            <code className={`rounded border px-3 py-1.5 font-mono text-xs ${t.codeBg}`}>
+                              sin1
+                            </code>
+                          </div>
+
+                          <div className="flex justify-end p-4">
+                            <button className="rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-zinc-950">
+                              Save changes
                             </button>
                           </div>
-                        </div>
-                        <code className={`block break-all rounded-lg p-2.5 font-mono ${t.codeBg}`}>
-                          {showServiceKey
-                            ? activeProj.serviceKey
-                            : `${activeProj.serviceKey.slice(0, 14)}${'•'.repeat(28)}`}
-                        </code>
+                        </form>
                       </div>
-                    </div>
-                  </div>
+                    )}
 
-                  {/* Danger Zone */}
-                  <div className="rounded-xl border border-rose-500/40 bg-rose-500/5 p-5 space-y-3">
-                    <h3 className="text-sm font-bold text-rose-400">Danger Zone</h3>
-                    <p className={`text-xs ${t.muted}`}>
-                      Deleting <strong>{activeProj.name}</strong> permanently drops its Postgres
-                      schema, tables, users, storage files, and edge functions. Type{' '}
-                      <code className="font-mono text-rose-400">{activeProj.name}</code> to confirm.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      <input
-                        placeholder={`Type "${activeProj.name}" to confirm`}
-                        value={deleteConfirm}
-                        onChange={(e) => setDeleteConfirm(e.target.value)}
-                        className={`flex-1 min-w-[200px] rounded-lg border px-3 py-2 text-xs ${t.input}`}
-                      />
-                      <button
-                        disabled={deleteConfirm !== activeProj.name}
-                        onClick={async () => {
-                          await devFetch(`/v1/dev/projects/${activeProj.id}`, {
-                            method: 'DELETE',
-                          });
-                          const remaining = projects.filter((p) => p.id !== activeProj.id);
-                          setProjects(remaining);
-                          setActiveProj(remaining[0] ?? null);
-                          setTab('overview');
-                          flashStatus(`Deleted project "${activeProj.name}"`);
-                        }}
-                        className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
-                      >
-                        Delete Project
-                      </button>
-                    </div>
+                    {settingsSection === 'keys' && (
+                      <div className={`rounded-xl border p-6 space-y-4 ${t.card}`}>
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <h2 className={`text-base font-bold ${t.heading}`}>API Keys &amp; Security</h2>
+                            <p className={`text-xs ${t.muted}`}>
+                              Manage public anon and secret service role credentials.
+                            </p>
+                          </div>
+                          <button
+                            onClick={async () => {
+                              if (
+                                !window.confirm(
+                                  'Rotate Service Role Key? Existing backend apps using the old key will stop working until updated.'
+                                )
+                              )
+                                return;
+                              const res = await devFetch<{ project: DevProject }>(
+                                `/v1/dev/projects/${activeProj.id}/rotate-keys`,
+                                {
+                                  method: 'POST',
+                                  body: JSON.stringify({ target: 'service' }),
+                                }
+                              );
+                              setProjects((prev) =>
+                                prev.map((p) => (p.id === res.project.id ? res.project : p))
+                              );
+                              setActiveProj(res.project);
+                              flashStatus('Service Role Key rotated');
+                            }}
+                            className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${t.subcard}`}
+                          >
+                            <RotateCw className="h-3.5 w-3.5" />
+                            Rotate Service Key
+                          </button>
+                        </div>
+
+                        <div className="space-y-3 text-xs">
+                          <div>
+                            <div className="mb-1 flex justify-between">
+                              <span className={t.muted}>Anon Public Key</span>
+                              <button
+                                onClick={() => copyText('set-anon', activeProj.anonKey)}
+                                className="text-emerald-500 hover:underline"
+                              >
+                                {copiedId === 'set-anon' ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                            <code className={`block break-all rounded-lg p-2.5 font-mono ${t.codeBg}`}>
+                              {activeProj.anonKey}
+                            </code>
+                          </div>
+
+                          <div>
+                            <div className="mb-1 flex justify-between">
+                              <span className={t.muted}>Service Role Secret Key</span>
+                              <div className="flex gap-3">
+                                <button
+                                  onClick={() => setShowServiceKey((s) => !s)}
+                                  className="flex items-center gap-1 text-emerald-500 hover:underline"
+                                >
+                                  {showServiceKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                                  {showServiceKey ? 'Hide' : 'Reveal'}
+                                </button>
+                                <button
+                                  onClick={() => copyText('set-service', activeProj.serviceKey)}
+                                  className="text-emerald-500 hover:underline"
+                                >
+                                  {copiedId === 'set-service' ? 'Copied' : 'Copy'}
+                                </button>
+                              </div>
+                            </div>
+                            <code className={`block break-all rounded-lg p-2.5 font-mono ${t.codeBg}`}>
+                              {showServiceKey
+                                ? activeProj.serviceKey
+                                : `${activeProj.serviceKey.slice(0, 14)}${'•'.repeat(28)}`}
+                            </code>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {settingsSection === 'infra' && (
+                      <div className={`rounded-xl border p-6 space-y-4 ${t.card}`}>
+                        <h2 className={`text-base font-bold ${t.heading}`}>Infrastructure &amp; Quotas</h2>
+                        <div className="grid gap-3 sm:grid-cols-2 text-xs">
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Database Limit</div>
+                            <div className={`mt-1 text-base font-bold ${t.heading}`}>
+                              {dev.limits.maxDbMb} MB
+                            </div>
+                          </div>
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Storage Limit</div>
+                            <div className={`mt-1 text-base font-bold ${t.heading}`}>
+                              {dev.limits.maxStorageMb} MB
+                            </div>
+                          </div>
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Monthly Active Users</div>
+                            <div className={`mt-1 text-base font-bold ${t.heading}`}>
+                              {dev.limits.maxMau.toLocaleString()}
+                            </div>
+                          </div>
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Pause Policy</div>
+                            <div className={`mt-1 text-base font-bold text-emerald-500`}>
+                              {dev.limits.neverPauses ? 'Never Pauses' : '14-Day Inactivity Window'}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {settingsSection === 'danger' && (
+                      <div className="rounded-xl border border-rose-500/40 bg-rose-500/5 p-6 space-y-3">
+                        <h3 className="text-sm font-bold text-rose-400">Delete Project</h3>
+                        <p className={`text-xs ${t.muted}`}>
+                          Deleting <strong>{activeProj.name}</strong> permanently drops its Postgres
+                          schema, tables, users, storage files, and edge functions. Type{' '}
+                          <code className="font-mono text-rose-400">{activeProj.name}</code> to confirm.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            placeholder={`Type "${activeProj.name}" to confirm`}
+                            value={deleteConfirm}
+                            onChange={(e) => setDeleteConfirm(e.target.value)}
+                            className={`flex-1 min-w-[200px] rounded-lg border px-3 py-2 text-xs ${t.input}`}
+                          />
+                          <button
+                            disabled={deleteConfirm !== activeProj.name}
+                            onClick={async () => {
+                              await devFetch(`/v1/dev/projects/${activeProj.id}`, {
+                                method: 'DELETE',
+                              });
+                              const remaining = projects.filter((p) => p.id !== activeProj.id);
+                              setProjects(remaining);
+                              setActiveProj(remaining[0] ?? null);
+                              setTab('overview');
+                              flashStatus(`Deleted project "${activeProj.name}"`);
+                            }}
+                            className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-40"
+                          >
+                            Delete Project
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1903,6 +2405,182 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
           )}
         </main>
       </div>
+
+      {/* SLIDE-OVER: CREATE NEW TABLE DRAWER */}
+      {newTableDrawerOpen && activeProj && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
+          <div className={`flex h-full w-full max-w-lg flex-col border-l ${t.rail}`}>
+            <div className={`flex items-center justify-between border-b px-5 py-4 ${t.border}`}>
+              <div>
+                <h3 className={`text-sm font-bold ${t.heading}`}>Create a new table</h3>
+                <p className={`text-[11px] ${t.muted}`}>
+                  System columns (id, created_at, updated_at) are added automatically.
+                </p>
+              </div>
+              <button onClick={() => setNewTableDrawerOpen(false)} className={t.muted}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const validCols = newTableCols.filter((c) => c.name.trim());
+                if (!newTableName.trim() || validCols.length === 0) return;
+                await apiFetch('/v1/tables', {
+                  method: 'POST',
+                  apiKey: activeProj.serviceKey,
+                  body: JSON.stringify({
+                    name: newTableName.trim(),
+                    columns: validCols.map((c) => ({
+                      name: c.name.trim(),
+                      type: c.type,
+                      nullable: c.nullable ?? true,
+                    })),
+                  }),
+                });
+                const created = newTableName.trim();
+                setNewTableDrawerOpen(false);
+                await loadProjectWorkspace(activeProj);
+                await loadTableData(activeProj, created);
+                flashStatus(`Created table "${created}"`);
+              }}
+              className="flex flex-1 flex-col justify-between overflow-y-auto p-5 space-y-5"
+            >
+              <div className="space-y-4">
+                <div>
+                  <label className={`block text-xs font-semibold mb-1 ${t.heading}`}>Table Name</label>
+                  <input
+                    required
+                    placeholder="e.g. courses, students, orders"
+                    value={newTableName}
+                    onChange={(e) => setNewTableName(e.target.value)}
+                    className={`w-full rounded-lg border px-3 py-2 text-xs ${t.input}`}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className={`text-xs font-semibold ${t.heading}`}>Columns</label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNewTableCols((prev) => [
+                          ...prev,
+                          { name: '', type: 'text', nullable: true },
+                        ])
+                      }
+                      className="flex items-center gap-1 text-xs font-semibold text-emerald-500"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add column
+                    </button>
+                  </div>
+
+                  {newTableCols.map((col, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <input
+                        required
+                        placeholder="column_name"
+                        value={col.name}
+                        onChange={(e) =>
+                          setNewTableCols((prev) =>
+                            prev.map((c, i) => (i === idx ? { ...c, name: e.target.value } : c))
+                          )
+                        }
+                        className={`flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs ${t.input}`}
+                      />
+                      <select
+                        value={col.type}
+                        onChange={(e) =>
+                          setNewTableCols((prev) =>
+                            prev.map((c, i) => (i === idx ? { ...c, type: e.target.value } : c))
+                          )
+                        }
+                        className={`w-28 rounded-lg border px-2 py-1.5 text-xs ${t.input}`}
+                      >
+                        {COLUMN_TYPES.map((ct) => (
+                          <option key={ct} value={ct}>
+                            {ct}
+                          </option>
+                        ))}
+                      </select>
+                      <label className={`flex items-center gap-1 text-[11px] ${t.muted}`}>
+                        <input
+                          type="checkbox"
+                          checked={col.nullable ?? true}
+                          onChange={(e) =>
+                            setNewTableCols((prev) =>
+                              prev.map((c, i) =>
+                                i === idx ? { ...c, nullable: e.target.checked } : c
+                              )
+                            )
+                          }
+                        />
+                        Null
+                      </label>
+                      {newTableCols.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewTableCols((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className={`hover:text-rose-400 ${t.muted}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className={`flex justify-end gap-2 border-t pt-4 ${t.border}`}>
+                <button
+                  type="button"
+                  onClick={() => setNewTableDrawerOpen(false)}
+                  className={`rounded-lg border px-4 py-2 text-xs ${t.card}`}
+                >
+                  Cancel
+                </button>
+                <button className="rounded-lg bg-emerald-500 px-5 py-2 text-xs font-bold text-zinc-950">
+                  Save Table
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CONNECT MODAL */}
+      {connectOpen && activeProj && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+          <div className={`w-full max-w-xl rounded-2xl border p-6 space-y-4 ${t.card}`}>
+            <div className="flex items-center justify-between">
+              <h3 className={`text-sm font-bold ${t.heading}`}>Connect to {activeProj.name}</h3>
+              <button onClick={() => setConnectOpen(false)} className={t.muted}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <div className={`mb-1 ${t.muted}`}>SDK Quickstart (@stackwire/js)</div>
+                <pre className={`overflow-auto rounded-lg p-3 font-mono ${t.codeBg}`}>
+{`import { createClient } from '@stackwire/js';
+const db = createClient('${API_BASE}', '${activeProj.anonKey}');`}
+                </pre>
+              </div>
+              <div>
+                <div className={`mb-1 ${t.muted}`}>MCP Endpoint (Cursor / Claude / Gemini)</div>
+                <pre className={`overflow-auto rounded-lg p-3 font-mono ${t.codeBg}`}>
+{`URL: ${API_BASE}/v1/mcp
+Header x-api-key: ${showServiceKey ? activeProj.serviceKey : `${activeProj.serviceKey.slice(0, 14)}••••••••••••`}`}
+                </pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
