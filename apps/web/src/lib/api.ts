@@ -1,5 +1,12 @@
+import release from '../../package.json';
+
+const buildId = process.env.NEXT_PUBLIC_STACKWIRE_BUILD_ID;
+export const STACKWIRE_RELEASE = `v${release.version}${buildId ? ` · build ${buildId}` : ' · build ID unavailable'}`;
+
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, '') ?? 'http://localhost:4000';
+
+export const DEVELOPER_TOKEN_KEY = 'msb_dev_token';
 
 export type CurrencyCode = 'AUD' | 'INR';
 
