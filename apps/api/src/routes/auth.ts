@@ -468,4 +468,42 @@ export function registerAuthRoutes(
       return reply.send({ user: sanitizeUser(user), ...tokens });
     }
   );
+
+  app.patch(
+    '/v1/auth/users/:id',
+    { preHandler: middleware.requireServiceKey },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const parsed = z.object({ role: z.string().min(2).max(40) }).safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'Role must be 2–40 characters' });
+      }
+      const res = await db.query<UserRow>(
+        `UPDATE _msb_users SET role = $1
+         WHERE id = $2 AND project_id = $3
+         RETURNING id, project_id, email, password_hash, role, metadata, created_at`,
+        [parsed.data.role.trim(), id, request.project!.id]
+      );
+      if (!res.rows[0]) {
+        return reply.code(404).send({ error: 'User not found' });
+      }
+      return reply.send({ user: sanitizeUser(res.rows[0]) });
+    }
+  );
+
+  app.delete(
+    '/v1/auth/users/:id',
+    { preHandler: middleware.requireServiceKey },
+    async (request, reply) => {
+      const { id } = request.params as { id: string };
+      const res = await db.query<{ id: string }>(
+        `DELETE FROM _msb_users WHERE id = $1 AND project_id = $2 RETURNING id`,
+        [id, request.project!.id]
+      );
+      if (!res.rows[0]) {
+        return reply.code(404).send({ error: 'User not found' });
+      }
+      return reply.send({ deleted: id });
+    }
+  );
 }

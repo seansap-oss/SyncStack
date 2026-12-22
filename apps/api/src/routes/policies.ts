@@ -69,6 +69,37 @@ export function registerPolicyRoutes(
   requireServiceKey: (req: any, rep: any) => Promise<unknown>
 ) {
   app.get(
+    '/v1/policies',
+    { preHandler: requireServiceKey },
+    async (request, reply) => {
+      const res = await db.query<{
+        table_name: string;
+        select_rule: AccessRule;
+        insert_rule: AccessRule;
+        update_rule: AccessRule;
+        delete_rule: AccessRule;
+        owner_column: string;
+      }>(
+        `SELECT table_name, select_rule, insert_rule, update_rule, delete_rule, owner_column
+         FROM _msb_policies
+         WHERE project_id = $1
+         ORDER BY table_name ASC`,
+        [request.project!.id]
+      );
+      return reply.send({
+        policies: res.rows.map((r) => ({
+          table: r.table_name,
+          selectRule: r.select_rule,
+          insertRule: r.insert_rule,
+          updateRule: r.update_rule,
+          deleteRule: r.delete_rule,
+          ownerColumn: r.owner_column,
+        })),
+      });
+    }
+  );
+
+  app.get(
     '/v1/policies/:table',
     { preHandler: requireServiceKey },
     async (request, reply) => {

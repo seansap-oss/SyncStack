@@ -257,7 +257,7 @@ export function registerDeveloperRoutes(
       db.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM _msb_tables WHERE project_id = $1`, [id]),
       db.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM _msb_users WHERE project_id = $1`, [id]),
       db.query<{ bytes: number }>(
-        `SELECT COALESCE(SUM(size_bytes), 0)::int AS bytes FROM _msb_objects WHERE project_id = $1`,
+        `SELECT COALESCE(SUM(size_bytes), 0)::double precision AS bytes FROM _msb_objects WHERE project_id = $1`,
         [id]
       ),
       db.query<{ c: number }>(`SELECT COUNT(*)::int AS c FROM _msb_functions WHERE project_id = $1`, [id]),
@@ -490,5 +490,49 @@ export function registerDeveloperRoutes(
     await db.query(`DELETE FROM _msb_projects WHERE id = $1 AND developer_id = $2`, [id, dev.id]);
 
     return reply.send({ deleted: id });
+  });
+
+  app.get('/v1/dev/projects/:id/export', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id } = request.params as { id: string };
+    const projRes = await db.query(
+      `SELECT id, name, slug, plan_tier, never_pauses, single_device_auth, created_at
+       FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!projRes.rows[0]) {
+      return reply.code(404).send({ error: 'Project not found' });
+    }
+
+    const tablesRes = await db.query<{ name: string; schema_def: unknown }>(
+      `SELECT name, schema_def FROM _msb_tables WHERE project_id = $1`,
+      [id]
+    );
+    const policiesRes = await db.query(
+      `SELECT table_name, select_rule, insert_rule, update_rule, delete_rule, owner_column
+       FROM _msb_policies WHERE project_id = $1`,
+      [id]
+    );
+    const functionsRes = await db.query(
+      `SELECT slug, description, code, is_active FROM _msb_functions WHERE project_id = $1`,
+      [id]
+    );
+    const schemaIdent = quoteIdent(projectSchemaName(id), 'schema');
+    const data: Record<string, unknown[]> = {};
+    for (const tbl of tablesRes.rows) {
+      const tableIdent = quoteIdent(tbl.name, 'table name');
+      const rowsRes = await db.query(`SELECT * FROM ${schemaIdent}.${tableIdent}`);
+      data[tbl.name] = rowsRes.rows;
+    }
+
+    return reply.send({
+      exportedAt: new Date().toISOString(),
+      project: projRes.rows[0],
+      tables: tablesRes.rows,
+      policies: policiesRes.rows,
+      functions: functionsRes.rows,
+      data,
+    });
   });
 }

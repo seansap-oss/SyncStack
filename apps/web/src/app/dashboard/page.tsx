@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   BookOpen,
   Check,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
   EyeOff,
   FolderOpen,
   Home,
+  Link2,
   LogOut,
   Moon,
   PanelLeftClose,
@@ -22,11 +24,13 @@ import {
   Play,
   Plug,
   Plus,
+  Radio,
   RefreshCw,
   RotateCw,
   Save,
   Search,
   Settings,
+  Shield,
   Sun,
   Table2,
   Terminal,
@@ -41,9 +45,12 @@ type DashTab =
   | 'overview'
   | 'tables'
   | 'sql'
+  | 'policies'
   | 'auth'
   | 'storage'
+  | 'realtime'
   | 'functions'
+  | 'backups'
   | 'docs'
   | 'billing'
   | 'settings';
@@ -178,10 +185,39 @@ export default function DeveloperDashboardPage() {
   // Slide-over New Table Drawer
   const [newTableDrawerOpen, setNewTableDrawerOpen] = useState(false);
   const [newTableName, setNewTableName] = useState('');
+  const [newTableAccess, setNewTableAccess] = useState<'private' | 'public'>('private');
   const [newTableCols, setNewTableCols] = useState<TableColumnDef[]>([
     { name: 'title', type: 'text', nullable: false },
     { name: 'is_published', type: 'boolean', nullable: true },
   ]);
+
+  // Add column inline form
+  const [showAddCol, setShowAddCol] = useState(false);
+  const [addColName, setAddColName] = useState('');
+  const [addColType, setAddColType] = useState('text');
+
+  // Policies (RLS)
+  const [policies, setPolicies] = useState<
+    Array<{
+      table: string;
+      selectRule: 'public' | 'authenticated' | 'owner' | 'service_only';
+      insertRule: 'public' | 'authenticated' | 'owner' | 'service_only';
+      updateRule: 'public' | 'authenticated' | 'owner' | 'service_only';
+      deleteRule: 'public' | 'authenticated' | 'owner' | 'service_only';
+      ownerColumn: string;
+    }>
+  >([]);
+
+  // Realtime Inspector
+  const [rtChannel, setRtChannel] = useState('general');
+  const [rtEvent, setRtEvent] = useState('message');
+  const [rtPayload, setRtPayload] = useState('{"text": "Hello from Stackwire Realtime"}');
+  const [rtMessages, setRtMessages] = useState<
+    Array<{ id: string; channel: string; event: string; sender_id: string; payload: unknown; created_at: string }>
+  >([]);
+
+  // Backups
+  const [backupLoading, setBackupLoading] = useState(false);
 
   // SQL Editor
   const [sqlTitle, setSqlTitle] = useState('Query 1');
@@ -376,6 +412,10 @@ export default function DeveloperDashboardPage() {
       setBuckets(bRes.buckets);
       setFunctionsList(fRes.functions);
       setLogs(lRes.logs);
+
+      apiFetch<{ policies: typeof policies }>('/v1/policies', { apiKey: p.serviceKey })
+        .then((pr) => setPolicies(pr.policies ?? []))
+        .catch(() => setPolicies([]));
 
       if (tRes.tables.length > 0 && selectedTable) {
         if (tRes.tables.some((tbl) => tbl.name === selectedTable)) {
@@ -745,6 +785,7 @@ export default function DeveloperDashboardPage() {
         { id: 'overview', icon: Home, label: 'Project Overview' },
         { id: 'tables', icon: Table2, label: 'Table Editor' },
         { id: 'sql', icon: Terminal, label: 'SQL Editor' },
+        { id: 'policies', icon: Shield, label: 'Policies (RLS)' },
       ],
     },
     {
@@ -752,7 +793,9 @@ export default function DeveloperDashboardPage() {
       items: [
         { id: 'auth', icon: Users, label: 'Authentication' },
         { id: 'storage', icon: FolderOpen, label: 'Storage' },
+        { id: 'realtime', icon: Radio, label: 'Realtime' },
         { id: 'functions', icon: Cpu, label: 'Edge Functions' },
+        { id: 'backups', icon: Archive, label: 'Backups' },
         { id: 'docs', icon: BookOpen, label: 'API Docs & MCP' },
       ],
     },
@@ -1200,14 +1243,29 @@ export default function DeveloperDashboardPage() {
                             <span className={`text-xs ${t.muted}`}>
                               ({filteredRows.length} rows &bull; double-click cell to edit)
                             </span>
+                            <button
+                              onClick={() => setTab('policies')}
+                              className="flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-500"
+                              title="Configure Row Access Policy"
+                            >
+                              <Shield className="h-3 w-3" />
+                              {policies.find((p) => p.table === selectedTable)?.selectRule ?? 'public'}
+                            </button>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <input
                               placeholder="Filter rows..."
                               value={rowSearch}
                               onChange={(e) => setRowSearch(e.target.value)}
-                              className={`w-44 rounded-lg border px-2.5 py-1 text-xs ${t.input}`}
+                              className={`w-40 rounded-lg border px-2.5 py-1 text-xs ${t.input}`}
                             />
+                            <button
+                              onClick={() => setShowAddCol((c) => !c)}
+                              className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Column
+                            </button>
                             <button
                               onClick={() => {
                                 setNewRowValues({});
@@ -1240,6 +1298,57 @@ export default function DeveloperDashboardPage() {
                             </button>
                           </div>
                         </div>
+
+                        {showAddCol && (
+                          <form
+                            onSubmit={async (e) => {
+                              e.preventDefault();
+                              if (!addColName.trim()) return;
+                              await apiFetch(`/v1/tables/${selectedTable}/columns`, {
+                                method: 'PATCH',
+                                apiKey: activeProj.serviceKey,
+                                body: JSON.stringify({
+                                  columns: [{ name: addColName.trim(), type: addColType, nullable: true }],
+                                }),
+                              });
+                              setAddColName('');
+                              setShowAddCol(false);
+                              await loadProjectWorkspace(activeProj);
+                              await loadTableData(activeProj, selectedTable);
+                              flashStatus(`Added column to "${selectedTable}"`);
+                            }}
+                            className={`flex flex-wrap items-center gap-2 rounded-xl border p-3 ${t.card}`}
+                          >
+                            <input
+                              required
+                              placeholder="New column name (e.g. phone)"
+                              value={addColName}
+                              onChange={(e) => setAddColName(e.target.value)}
+                              className={`w-48 rounded border px-2.5 py-1 text-xs ${t.input}`}
+                            />
+                            <select
+                              value={addColType}
+                              onChange={(e) => setAddColType(e.target.value)}
+                              className={`rounded border px-2 py-1 text-xs ${t.input}`}
+                            >
+                              {COLUMN_TYPES.map((ct) => (
+                                <option key={ct} value={ct}>
+                                  {ct}
+                                </option>
+                              ))}
+                            </select>
+                            <button className="rounded bg-emerald-500 px-3 py-1 text-xs font-bold text-zinc-950">
+                              Add Column
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowAddCol(false)}
+                              className={`rounded px-2 py-1 text-xs ${t.muted}`}
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        )}
 
                         {showInsertRow && (
                           <form
@@ -1688,6 +1797,7 @@ export default function DeveloperDashboardPage() {
                             <th className={`px-3 py-2 ${t.muted}`}>ID</th>
                             <th className={`px-3 py-2 ${t.muted}`}>Email</th>
                             <th className={`px-3 py-2 ${t.muted}`}>Role</th>
+                            <th className={`px-3 py-2 text-right ${t.muted}`}>Actions</th>
                           </tr>
                         </thead>
                         <tbody className={`divide-y ${t.border}`}>
@@ -1696,15 +1806,48 @@ export default function DeveloperDashboardPage() {
                               <td className={`px-3 py-2 font-mono ${t.muted}`}>{u.id.slice(0, 8)}...</td>
                               <td className="px-3 py-2">{u.email}</td>
                               <td className="px-3 py-2">
-                                <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-500">
-                                  {u.role}
-                                </span>
+                                <select
+                                  value={u.role}
+                                  onChange={async (e) => {
+                                    await apiFetch(`/v1/auth/users/${u.id}`, {
+                                      method: 'PATCH',
+                                      apiKey: activeProj.serviceKey,
+                                      body: JSON.stringify({ role: e.target.value }),
+                                    });
+                                    await loadProjectWorkspace(activeProj);
+                                    flashStatus(`Updated role for ${u.email}`);
+                                  }}
+                                  className={`rounded border px-2 py-0.5 text-[11px] ${t.input}`}
+                                >
+                                  <option value="authenticated">authenticated</option>
+                                  <option value="admin">admin</option>
+                                  <option value="teacher">teacher</option>
+                                  <option value="student">student</option>
+                                  <option value="staff">staff</option>
+                                </select>
+                              </td>
+                              <td className="px-3 py-2 text-right">
+                                <button
+                                  title="Delete user"
+                                  onClick={async () => {
+                                    if (!window.confirm(`Delete user "${u.email}"?`)) return;
+                                    await apiFetch(`/v1/auth/users/${u.id}`, {
+                                      method: 'DELETE',
+                                      apiKey: activeProj.serviceKey,
+                                    });
+                                    await loadProjectWorkspace(activeProj);
+                                    flashStatus(`Deleted user "${u.email}"`);
+                                  }}
+                                  className={`hover:text-rose-400 ${t.muted}`}
+                                >
+                                  <Trash2 className="inline h-3.5 w-3.5" />
+                                </button>
                               </td>
                             </tr>
                           ))}
                           {users.length === 0 && (
                             <tr>
-                              <td colSpan={3} className={`px-3 py-6 text-center ${t.muted}`}>
+                              <td colSpan={4} className={`px-3 py-6 text-center ${t.muted}`}>
                                 No users registered in this project yet.
                               </td>
                             </tr>
@@ -1823,7 +1966,7 @@ export default function DeveloperDashboardPage() {
                               <th className={`px-3 py-2 ${t.muted}`}>File Path</th>
                               <th className={`px-3 py-2 ${t.muted}`}>Type</th>
                               <th className={`px-3 py-2 ${t.muted}`}>Size</th>
-                              <th className={`px-3 py-2 ${t.muted}`}>URL</th>
+                              <th className={`px-3 py-2 ${t.muted}`}>Actions</th>
                             </tr>
                           </thead>
                           <tbody className={`divide-y ${t.border}`}>
@@ -1831,19 +1974,67 @@ export default function DeveloperDashboardPage() {
                               const fileUrl = `${API_BASE}/v1/storage/buckets/${f.bucket}/files/${f.path}`;
                               return (
                                 <tr key={f.id} className={t.rowHover}>
-                                  <td className="px-3 py-2 font-mono">{f.path}</td>
+                                  <td className="px-3 py-2 font-mono">
+                                    <a
+                                      href={fileUrl}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="hover:text-emerald-500 hover:underline"
+                                    >
+                                      {f.path}
+                                    </a>
+                                  </td>
                                   <td className={`px-3 py-2 ${t.muted}`}>{f.mimeType}</td>
                                   <td className={`px-3 py-2 ${t.muted}`}>
                                     {(f.sizeBytes / 1024).toFixed(1)} KB
                                   </td>
                                   <td className="px-3 py-2">
-                                    <button
-                                      onClick={() => copyText(f.id, fileUrl)}
-                                      className="flex items-center gap-1 text-emerald-500 hover:underline"
-                                    >
-                                      <Copy className="h-3 w-3" />
-                                      {copiedId === f.id ? 'Copied' : 'Copy URL'}
-                                    </button>
+                                    <div className="flex items-center gap-3">
+                                      <button
+                                        onClick={() => copyText(f.id, fileUrl)}
+                                        className="flex items-center gap-1 text-emerald-500 hover:underline"
+                                      >
+                                        <Copy className="h-3 w-3" />
+                                        {copiedId === f.id ? 'Copied' : 'URL'}
+                                      </button>
+                                      <button
+                                        onClick={async () => {
+                                          const r = await apiFetch<{ signedUrl: string }>(
+                                            `/v1/storage/buckets/${f.bucket}/sign`,
+                                            {
+                                              method: 'POST',
+                                              apiKey: activeProj.serviceKey,
+                                              body: JSON.stringify({ path: f.path, expiresInSeconds: 3600 }),
+                                            }
+                                          );
+                                          copyText(`sign-${f.id}`, `${API_BASE}${r.signedUrl}`);
+                                          flashStatus('Signed URL copied (valid 1h)');
+                                        }}
+                                        className={`flex items-center gap-1 hover:text-emerald-500 ${t.muted}`}
+                                        title="Copy 1-hour Signed URL"
+                                      >
+                                        <Link2 className="h-3 w-3" />
+                                        Sign
+                                      </button>
+                                      <button
+                                        title="Delete file"
+                                        onClick={async () => {
+                                          if (!window.confirm(`Delete "${f.path}"?`)) return;
+                                          await apiFetch(
+                                            `/v1/storage/buckets/${f.bucket}/files/${f.path}`,
+                                            {
+                                              method: 'DELETE',
+                                              apiKey: activeProj.serviceKey,
+                                            }
+                                          );
+                                          await loadBucketFiles(activeProj, selectedBucket);
+                                          flashStatus(`Deleted "${f.path}"`);
+                                        }}
+                                        className={`hover:text-rose-400 ${t.muted}`}
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
                                   </td>
                                 </tr>
                               );
@@ -2120,6 +2311,278 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                         </span>
                       </div>
                     ))}
+                  </div>
+                </div>
+              )}
+
+              {/* POLICIES / RLS */}
+              {tab === 'policies' && activeProj && (
+                <div className="p-6 space-y-5 max-w-5xl">
+                  <div>
+                    <h1 className={`text-xl font-bold ${t.heading}`}>Access Policies (RLS)</h1>
+                    <p className={`text-xs ${t.muted}`}>
+                      Control who can read, insert, update, and delete rows on every table in{' '}
+                      <strong>{activeProj.name}</strong>. Use <code>service_only</code> to lock down
+                      private data.
+                    </p>
+                  </div>
+
+                  <div className={`overflow-x-auto rounded-xl border ${t.card}`}>
+                    <table className="w-full text-left text-xs">
+                      <thead className={`border-b ${t.subcard} ${t.border}`}>
+                        <tr>
+                          <th className={`px-4 py-2.5 ${t.muted}`}>Table</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>SELECT</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>INSERT</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>UPDATE</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>DELETE</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>Owner Col</th>
+                          <th className={`px-4 py-2.5 text-right ${t.muted}`}>Save</th>
+                        </tr>
+                      </thead>
+                      <tbody className={`divide-y ${t.border}`}>
+                        {tables.map((tbl) => {
+                          const current = policies.find((p) => p.table === tbl.name) ?? {
+                            table: tbl.name,
+                            selectRule: 'public' as const,
+                            insertRule: 'public' as const,
+                            updateRule: 'public' as const,
+                            deleteRule: 'public' as const,
+                            ownerColumn: 'user_id',
+                          };
+                          const updateLocal = (patch: Partial<typeof current>) => {
+                            setPolicies((prev) => {
+                              const exists = prev.some((x) => x.table === tbl.name);
+                              const nextItem = { ...current, ...patch };
+                              return exists
+                                ? prev.map((x) => (x.table === tbl.name ? nextItem : x))
+                                : [...prev, nextItem];
+                            });
+                          };
+                          return (
+                            <tr key={tbl.id} className={t.rowHover}>
+                              <td className="px-4 py-2.5 font-mono font-semibold">{tbl.name}</td>
+                              {(['selectRule', 'insertRule', 'updateRule', 'deleteRule'] as const).map((field) => (
+                                <td key={field} className="px-3 py-2.5">
+                                  <select
+                                    value={current[field]}
+                                    onChange={(e) => updateLocal({ [field]: e.target.value as any })}
+                                    className={`rounded border px-2 py-1 text-[11px] ${t.input}`}
+                                  >
+                                    <option value="public">public</option>
+                                    <option value="authenticated">authenticated</option>
+                                    <option value="owner">owner</option>
+                                    <option value="service_only">service_only</option>
+                                  </select>
+                                </td>
+                              ))}
+                              <td className="px-3 py-2.5">
+                                <input
+                                  value={current.ownerColumn}
+                                  onChange={(e) => updateLocal({ ownerColumn: e.target.value })}
+                                  className={`w-24 rounded border px-2 py-1 font-mono text-[11px] ${t.input}`}
+                                />
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <button
+                                  onClick={async () => {
+                                    await apiFetch(`/v1/policies/${tbl.name}`, {
+                                      method: 'PUT',
+                                      apiKey: activeProj.serviceKey,
+                                      body: JSON.stringify({
+                                        selectRule: current.selectRule,
+                                        insertRule: current.insertRule,
+                                        updateRule: current.updateRule,
+                                        deleteRule: current.deleteRule,
+                                        ownerColumn: current.ownerColumn || 'user_id',
+                                      }),
+                                    });
+                                    flashStatus(`Saved policy for "${tbl.name}"`);
+                                  }}
+                                  className="rounded bg-emerald-500 px-3 py-1 text-[11px] font-bold text-zinc-950"
+                                >
+                                  Save
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {tables.length === 0 && (
+                          <tr>
+                            <td colSpan={7} className={`px-4 py-8 text-center ${t.muted}`}>
+                              No tables yet. Create a table first to configure policies.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* REALTIME */}
+              {tab === 'realtime' && activeProj && (
+                <div className="p-6 space-y-5 max-w-4xl">
+                  <div>
+                    <h1 className={`text-xl font-bold ${t.heading}`}>Realtime &amp; Messaging Inspector</h1>
+                    <p className={`text-xs ${t.muted}`}>
+                      Publish and inspect messages over HTTP + WebSocket channels (ideal for chat,
+                      notifications, and live LMS updates).
+                    </p>
+                  </div>
+
+                  <div className={`rounded-xl border p-5 space-y-3 ${t.card}`}>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className={`block text-[11px] mb-1 ${t.muted}`}>Channel</label>
+                        <input
+                          value={rtChannel}
+                          onChange={(e) => setRtChannel(e.target.value)}
+                          className={`w-full rounded-lg border px-3 py-1.5 font-mono text-xs ${t.input}`}
+                        />
+                      </div>
+                      <div>
+                        <label className={`block text-[11px] mb-1 ${t.muted}`}>Event Name</label>
+                        <input
+                          value={rtEvent}
+                          onChange={(e) => setRtEvent(e.target.value)}
+                          className={`w-full rounded-lg border px-3 py-1.5 font-mono text-xs ${t.input}`}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] mb-1 ${t.muted}`}>JSON Payload</label>
+                      <textarea
+                        rows={3}
+                        value={rtPayload}
+                        onChange={(e) => setRtPayload(e.target.value)}
+                        className={`w-full rounded-lg border p-2.5 font-mono text-xs ${t.input}`}
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={async () => {
+                          let parsed: unknown = {};
+                          try {
+                            parsed = JSON.parse(rtPayload);
+                          } catch {
+                            flashStatus('Invalid JSON payload');
+                            return;
+                          }
+                          await apiFetch('/v1/realtime/publish', {
+                            method: 'POST',
+                            apiKey: activeProj.serviceKey,
+                            body: JSON.stringify({ channel: rtChannel, event: rtEvent, payload: parsed }),
+                          });
+                          const hist = await apiFetch<{ messages: typeof rtMessages }>(
+                            `/v1/realtime/messages?channel=${encodeURIComponent(rtChannel)}&limit=50`,
+                            { apiKey: activeProj.serviceKey }
+                          );
+                          setRtMessages(hist.messages ?? []);
+                          flashStatus(`Published event to "${rtChannel}"`);
+                        }}
+                        className="flex items-center gap-1 rounded-lg bg-emerald-500 px-4 py-1.5 text-xs font-bold text-zinc-950"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        Publish Message
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const hist = await apiFetch<{ messages: typeof rtMessages }>(
+                            `/v1/realtime/messages?channel=${encodeURIComponent(rtChannel)}&limit=50`,
+                            { apiKey: activeProj.serviceKey }
+                          );
+                          setRtMessages(hist.messages ?? []);
+                          flashStatus(`Loaded ${(hist.messages ?? []).length} messages`);
+                        }}
+                        className={`flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs ${t.card}`}
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Load Channel History
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={`rounded-xl border p-5 space-y-2 ${t.card}`}>
+                    <h3 className={`text-sm font-bold ${t.heading}`}>
+                      Messages on &ldquo;{rtChannel}&rdquo; ({rtMessages.length})
+                    </h3>
+                    {rtMessages.map((m) => (
+                      <div key={m.id} className={`rounded-lg border p-3 text-xs ${t.subcard}`}>
+                        <div className="flex justify-between mb-1">
+                          <span className="font-mono font-bold text-emerald-500">{m.event}</span>
+                          <span className={t.muted}>{new Date(m.created_at).toLocaleString()}</span>
+                        </div>
+                        <pre className="font-mono text-[11px] overflow-auto">
+                          {JSON.stringify(m.payload)}
+                        </pre>
+                      </div>
+                    ))}
+                    {rtMessages.length === 0 && (
+                      <div className={`py-4 text-xs ${t.muted}`}>
+                        No messages loaded yet. Publish or click Load Channel History.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* BACKUPS */}
+              {tab === 'backups' && activeProj && (
+                <div className="p-6 space-y-5 max-w-3xl">
+                  <div>
+                    <h1 className={`text-xl font-bold ${t.heading}`}>Backups &amp; Exports</h1>
+                    <p className={`text-xs ${t.muted}`}>
+                      Download a full JSON snapshot of <strong>{activeProj.name}</strong> including
+                      table schemas, rows, access policies, and Edge Functions.
+                    </p>
+                  </div>
+
+                  <div className={`rounded-xl border p-6 space-y-4 ${t.card}`}>
+                    <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                      <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                        <div className={t.muted}>Tables</div>
+                        <div className={`mt-1 text-lg font-bold ${t.heading}`}>{tables.length}</div>
+                      </div>
+                      <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                        <div className={t.muted}>Policies</div>
+                        <div className={`mt-1 text-lg font-bold ${t.heading}`}>{policies.length}</div>
+                      </div>
+                      <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                        <div className={t.muted}>Edge Functions</div>
+                        <div className={`mt-1 text-lg font-bold ${t.heading}`}>{functionsList.length}</div>
+                      </div>
+                    </div>
+
+                    <button
+                      disabled={backupLoading}
+                      onClick={async () => {
+                        setBackupLoading(true);
+                        try {
+                          const snapshot = await devFetch<Record<string, unknown>>(
+                            `/v1/dev/projects/${activeProj.id}/export`
+                          );
+                          const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+                            type: 'application/json',
+                          });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `${activeProj.slug}-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                          a.click();
+                          URL.revokeObjectURL(url);
+                          flashStatus('Backup snapshot downloaded');
+                        } catch (err: any) {
+                          flashStatus(err?.message ?? 'Backup failed');
+                        } finally {
+                          setBackupLoading(false);
+                        }
+                      }}
+                      className="flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-50"
+                    >
+                      <Download className="h-4 w-4" />
+                      {backupLoading ? 'Exporting...' : 'Download Full JSON Backup'}
+                    </button>
                   </div>
                 </div>
               )}
@@ -2432,6 +2895,7 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                   apiKey: activeProj.serviceKey,
                   body: JSON.stringify({
                     name: newTableName.trim(),
+                    access: newTableAccess,
                     columns: validCols.map((c) => ({
                       name: c.name.trim(),
                       type: c.type,
@@ -2443,7 +2907,7 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                 setNewTableDrawerOpen(false);
                 await loadProjectWorkspace(activeProj);
                 await loadTableData(activeProj, created);
-                flashStatus(`Created table "${created}"`);
+                flashStatus(`Created ${newTableAccess} table "${created}"`);
               }}
               className="flex flex-1 flex-col justify-between overflow-y-auto p-5 space-y-5"
             >
@@ -2457,6 +2921,18 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                     onChange={(e) => setNewTableName(e.target.value)}
                     className={`w-full rounded-lg border px-3 py-2 text-xs ${t.input}`}
                   />
+                </div>
+
+                <div>
+                  <label className={`block text-xs font-semibold mb-1 ${t.heading}`}>Default Access Policy</label>
+                  <select
+                    value={newTableAccess}
+                    onChange={(e) => setNewTableAccess(e.target.value as 'private' | 'public')}
+                    className={`w-full rounded-lg border px-3 py-2 text-xs ${t.input}`}
+                  >
+                    <option value="private">Private (Recommended — service_only until you open RLS)</option>
+                    <option value="public">Public (Readable &amp; writable with anon key)</option>
+                  </select>
                 </div>
 
                 <div className="space-y-2">
