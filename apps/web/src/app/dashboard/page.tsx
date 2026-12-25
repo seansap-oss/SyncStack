@@ -182,6 +182,10 @@ export default function DeveloperDashboardPage() {
   const [showInsertRow, setShowInsertRow] = useState(false);
   const [newRowValues, setNewRowValues] = useState<Record<string, string>>({});
   const [tableJsonMode, setTableJsonMode] = useState(false);
+  const [tableSortCol, setTableSortCol] = useState('');
+  const [tableSortAsc, setTableSortAsc] = useState(true);
+  const [tablePage, setTablePage] = useState(1);
+  const PAGE_SIZE = 25;
   const [editingCell, setEditingCell] = useState<{ rowId: string; col: string; value: string } | null>(
     null
   );
@@ -567,6 +571,65 @@ export default function DeveloperDashboardPage() {
     a.download = `${selectedTable}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  function exportSqlCsv() {
+    if (!sqlRows || sqlRows.length === 0) return;
+    const headers = Object.keys(sqlRows[0]);
+    const csvLines = [
+      headers.join(','),
+      ...sqlRows.map((r) =>
+        headers.map((h) => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(',')
+      ),
+    ];
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${sqlTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'query'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleImportCsv(file: File) {
+    if (!activeProj || !selectedTable) return;
+    const text = await file.text();
+    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length < 2) {
+      flashStatus('CSV needs a header row and at least 1 data row');
+      return;
+    }
+    const headers = lines[0].split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
+    const rows = lines.slice(1).map((line) => {
+      const vals = line.split(',').map((v) => v.trim().replace(/^"|"$/g, ''));
+      const obj: Record<string, unknown> = {};
+      headers.forEach((h, i) => {
+        if (!h || ['id', 'created_at', 'updated_at'].includes(h)) return;
+        const raw = vals[i];
+        if (raw === '' || raw === undefined) return;
+        const colDef = activeTableMeta?.columns?.find((c) => c.name === h);
+        if (colDef?.type === 'integer' || colDef?.type === 'bigint' || colDef?.type === 'numeric') {
+          obj[h] = Number(raw);
+        } else if (colDef?.type === 'boolean') {
+          obj[h] = raw.toLowerCase() === 'true';
+        } else {
+          obj[h] = raw;
+        }
+      });
+      return obj;
+    }).filter((r) => Object.keys(r).length > 0);
+
+    if (rows.length === 0) {
+      flashStatus('No valid rows found in CSV');
+      return;
+    }
+    await apiFetch(`/v1/rest/${selectedTable}`, {
+      method: 'POST',
+      apiKey: activeProj.serviceKey,
+      body: JSON.stringify(rows),
+    });
+    await loadTableData(activeProj, selectedTable);
+    flashStatus(`Imported ${rows.length} rows into "${selectedTable}"`);
   }
 
   async function handleUpgrade(planTier: 'free' | 'pro' | 'custom') {
@@ -1331,6 +1394,23 @@ export default function DeveloperDashboardPage() {
                               <Plus className="h-3.5 w-3.5" />
                               Insert row
                             </button>
+                            <label
+                              className={`flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
+                              title="Import rows from CSV"
+                            >
+                              <Upload className="h-3.5 w-3.5" />
+                              Import
+                              <input
+                                type="file"
+                                accept=".csv,text/csv"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) await handleImportCsv(f);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
                             <button
                               onClick={exportTableCsv}
                               className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs ${t.card}`}
@@ -1477,14 +1557,41 @@ export default function DeveloperDashboardPage() {
                                 <tr>
                                   {gridHeaders.map((h) => (
                                     <th key={h} className={`px-3 py-2 font-semibold ${t.muted}`}>
-                                      {h}
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (tableSortCol === h) setTableSortAsc((a) => !a);
+                                          else {
+                                            setTableSortCol(h);
+                                            setTableSortAsc(true);
+                                          }
+                                          setTablePage(1);
+                                        }}
+                                        className="flex items-center gap-1 hover:text-emerald-500"
+                                      >
+                                        <span>{h}</span>
+                                        {tableSortCol === h && (
+                                          <span>{tableSortAsc ? '↑' : '↓'}</span>
+                                        )}
+                                      </button>
                                     </th>
                                   ))}
                                   {filteredRows.length > 0 && <th className="px-3 py-2 w-10" />}
                                 </tr>
                               </thead>
                               <tbody className={`divide-y ${t.border}`}>
-                                {filteredRows.map((row, idx) => {
+                                {(() => {
+                                  const sorted = [...filteredRows];
+                                  if (tableSortCol) {
+                                    sorted.sort((a, b) => {
+                                      const av = String(a[tableSortCol] ?? '');
+                                      const bv = String(b[tableSortCol] ?? '');
+                                      return tableSortAsc ? av.localeCompare(bv) : bv.localeCompare(av);
+                                    });
+                                  }
+                                  const start = (tablePage - 1) * PAGE_SIZE;
+                                  return sorted.slice(start, start + PAGE_SIZE);
+                                })().map((row, idx) => {
                                   const rowId = String(row.id ?? '');
                                   return (
                                     <tr key={rowId || idx} className={t.rowHover}>
@@ -1574,6 +1681,33 @@ export default function DeveloperDashboardPage() {
                                 )}
                               </tbody>
                             </table>
+                            {filteredRows.length > PAGE_SIZE && (
+                              <div className={`flex items-center justify-between border-t px-4 py-2 text-xs ${t.border} ${t.subcard}`}>
+                                <span className={t.muted}>
+                                  Page {tablePage} of {Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))}
+                                </span>
+                                <div className="flex gap-2">
+                                  <button
+                                    disabled={tablePage <= 1}
+                                    onClick={() => setTablePage((p) => Math.max(1, p - 1))}
+                                    className={`rounded border px-2.5 py-1 disabled:opacity-40 ${t.card}`}
+                                  >
+                                    Prev
+                                  </button>
+                                  <button
+                                    disabled={tablePage >= Math.ceil(filteredRows.length / PAGE_SIZE)}
+                                    onClick={() =>
+                                      setTablePage((p) =>
+                                        Math.min(Math.ceil(filteredRows.length / PAGE_SIZE), p + 1)
+                                      )
+                                    }
+                                    className={`rounded border px-2.5 py-1 disabled:opacity-40 ${t.card}`}
+                                  >
+                                    Next
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1749,7 +1883,16 @@ export default function DeveloperDashboardPage() {
                         <div className="space-y-2">
                           <div className="flex items-center justify-between text-xs">
                             <span className={t.muted}>{sqlRows.length} rows returned</span>
-                            <div className="flex gap-1">
+                            <div className="flex items-center gap-1.5">
+                              {sqlRows.length > 0 && (
+                                <button
+                                  onClick={exportSqlCsv}
+                                  className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] ${t.card}`}
+                                >
+                                  <Download className="h-3 w-3" />
+                                  CSV
+                                </button>
+                              )}
                               <button
                                 onClick={() => setSqlViewMode('table')}
                                 className={`rounded px-2.5 py-1 ${
@@ -2414,6 +2557,48 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                       <div className={`text-xs ${t.muted}`}>No orders found for {dev.email}.</div>
                     )}
                   </div>
+
+                  {/* API Monitoring & Latency Summary */}
+                  {(() => {
+                    const total = logs.length;
+                    const okCount = logs.filter((l) => l.status_code < 400).length;
+                    const errCount = total - okCount;
+                    const avgMs = total
+                      ? Math.round(logs.reduce((acc, l) => acc + (l.duration_ms ?? 0), 0) / total)
+                      : 0;
+                    const okPct = total ? Math.round((okCount / total) * 100) : 100;
+                    return (
+                      <div className={`rounded-xl border p-5 space-y-4 ${t.card}`}>
+                        <h3 className={`text-sm font-bold ${t.heading}`}>API Monitoring &amp; Health</h3>
+                        <div className="grid gap-3 sm:grid-cols-4 text-xs">
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Logged Requests</div>
+                            <div className={`mt-1 text-xl font-bold ${t.heading}`}>{total}</div>
+                          </div>
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Success Rate</div>
+                            <div className="mt-1 text-xl font-bold text-emerald-500">{okPct}%</div>
+                          </div>
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Errors (4xx/5xx)</div>
+                            <div className={`mt-1 text-xl font-bold ${errCount > 0 ? 'text-rose-400' : t.heading}`}>
+                              {errCount}
+                            </div>
+                          </div>
+                          <div className={`rounded-lg border p-3 ${t.subcard}`}>
+                            <div className={t.muted}>Avg Latency</div>
+                            <div className={`mt-1 text-xl font-bold ${t.heading}`}>{avgMs} ms</div>
+                          </div>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-rose-500/30">
+                          <div
+                            className="h-full bg-emerald-500 transition-all"
+                            style={{ width: `${okPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   <div className={`rounded-xl border p-5 ${t.card}`}>
                     <h3 className={`mb-3 text-sm font-bold ${t.heading}`}>Recent API Logs</h3>
