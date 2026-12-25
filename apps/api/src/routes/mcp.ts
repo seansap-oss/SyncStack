@@ -4,6 +4,7 @@ import type { DbClient } from '../db/client.js';
 import type { ProjectRecord } from '../types.js';
 import { generateApiKey } from '../utils/crypto.js';
 import { projectSchemaName, quoteIdent } from '../utils/identifiers.js';
+import { applyBlueprintToProject, BLUEPRINTS } from '../utils/blueprints.js';
 
 const MCP_TOOLS = [
   {
@@ -127,6 +128,23 @@ const MCP_TOOLS = [
         heroSubtitle: { type: 'string' },
         menuItems: { type: 'array', items: { type: 'string' } },
       },
+    },
+  },
+  {
+    name: 'list_blueprints',
+    description: 'List one-click backend blueprints (lms, erp, store, chat) with their tables and policies.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'apply_blueprint',
+    description: 'Apply a one-click backend blueprint (lms, erp, store, or chat) to a project, creating all Postgres tables and safe RLS policies automatically.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        slug: { type: 'string', enum: ['lms', 'erp', 'store', 'chat'] },
+      },
+      required: ['projectId', 'slug'],
     },
   },
 ];
@@ -419,6 +437,28 @@ Spec URL: ${baseUrl}/v1/openapi.json
               ]
             );
             data = { updated: true };
+            break;
+          }
+          case 'list_blueprints': {
+            data = BLUEPRINTS.map((b) => ({
+              slug: b.slug,
+              name: b.name,
+              description: b.description,
+              tables: b.tables.map((t) => t.name),
+            }));
+            break;
+          }
+          case 'apply_blueprint': {
+            const targetProjectId = String(args.projectId ?? '');
+            const slug = String(args.slug ?? '');
+            if (!targetProjectId || !slug) {
+              throw new Error('projectId and slug are required');
+            }
+            const applied = await applyBlueprintToProject(db, targetProjectId, slug);
+            if (!applied) {
+              throw new Error(`Unknown blueprint "${slug}". Valid values: lms, erp, store, chat`);
+            }
+            data = applied;
             break;
           }
           default:

@@ -947,6 +947,8 @@ describe('My Super Base Phase 1 & 2 API', () => {
     expect(mcpManifest.statusCode).toBe(200);
     expect(mcpManifest.json().configs.antigravity).toBeTruthy();
     expect(mcpManifest.json().configs.cursor).toBeTruthy();
+    expect(mcpManifest.json().tools.map((t: any) => t.name)).toContain('apply_blueprint');
+    expect(mcpManifest.json().tools.map((t: any) => t.name)).toContain('list_blueprints');
 
     const bpList = await app.inject({ method: 'GET', url: '/v1/blueprints' });
     expect(bpList.statusCode).toBe(200);
