@@ -2,14 +2,37 @@
   "name": "@stackwire/js",
   "version": "0.1.0",
   "description": "Official Stackwire Cloud SDK — PostgreSQL REST, Auth, Storage, Realtime, Edge Functions & WebRTC Calls.",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
+  },
+  "keywords": [
+    "stackwire",
+    "baas",
+    "postgres",
+    "auth",
+    "storage",
+    "realtime",
+    "mcp",
+    "sdk"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/seansap-oss/SyncStack.git",
+    "directory": "packages/sdk"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "build": "tsc"

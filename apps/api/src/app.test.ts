@@ -16,7 +16,8 @@ describe('My Super Base Phase 1 & 2 API', () => {
 
   beforeAll(async () => {
     const built = await buildApp({
-      config: loadConfig({ adminSecret, jwtSecret, storageDir }),
+      config: loadConfig({ adminSecret, jwtSecret, storageDir, trustedExecution: true,
+        databaseUrl: process.env.STACKWIRE_TEST_DATABASE_URL, s3Bucket: undefined }),
       inMemoryDb: true,
       logger: false,
     });
@@ -32,6 +33,27 @@ describe('My Super Base Phase 1 & 2 API', () => {
     const res = await app.inject({ method: 'GET', url: '/health' });
     expect(res.statusCode).toBe(200);
     expect(res.json().status).toBe('ok');
+  });
+
+  it('disables arbitrary execution through both the API and MCP unless the operator opts in', async () => {
+    const guarded = await buildApp({ inMemoryDb: true, logger: false,
+      config: loadConfig({ adminSecret, jwtSecret, storageDir, trustedExecution: false, databaseUrl: undefined, s3Bucket: undefined }) });
+    try {
+      const project = await guarded.app.inject({ method: 'POST', url: '/v1/platform/projects',
+        headers: { 'x-admin-secret': adminSecret }, payload: { name: 'Guarded execution' } });
+      expect(project.statusCode).toBe(201);
+      const headers = { 'x-api-key': project.json().project.serviceKey };
+      const sql = await guarded.app.inject({ method: 'POST', url: '/v1/sql', headers, payload: { query: 'SELECT 1' } });
+      expect(sql.statusCode).toBe(503);
+      const mcp = await guarded.app.inject({ method: 'POST', url: '/v1/mcp', headers,
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'run_sql', arguments: { query: 'SELECT 1' } } } });
+      expect(mcp.json().result.isError).toBe(true);
+      expect(mcp.json().result.content[0].text).toMatch(/disabled/);
+      const fn = await guarded.app.inject({ method: 'POST', url: '/v1/functions/demo/invoke', headers, payload: {} });
+      expect(fn.statusCode).toBe(503);
+    } finally {
+      await guarded.app.close();
+    }
   });
 
   it('rejects project creation without admin secret and creates two isolated projects', async () => {
@@ -158,6 +180,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
       headers: { 'x-api-key': projectA.serviceKey },
       payload: {
         name: 'cbt_questions',
+        access: 'public',
         columns: [
           { name: 'subject', type: 'text', nullable: false },
           { name: 'question', type: 'text', nullable: false },
@@ -231,6 +254,38 @@ describe('My Super Base Phase 1 & 2 API', () => {
     expect(deleteRes.json().data).toHaveLength(1);
   });
 
+  it('creates private tables and updates their columns without leaving failed changes in metadata', async () => {
+    const service = { 'x-api-key': projectA.serviceKey };
+    const create = await app.inject({
+      method: 'POST', url: '/v1/tables', headers: service,
+      payload: { name: 'editor_notes', columns: [{ name: 'title', type: 'text' }] },
+    });
+    expect(create.statusCode).toBe(201);
+    const publicRead = await app.inject({
+      method: 'GET', url: '/v1/rest/editor_notes', headers: { 'x-api-key': projectA.anonKey },
+    });
+    expect(publicRead.statusCode).toBe(403);
+    const insert = await app.inject({
+      method: 'POST', url: '/v1/rest/editor_notes', headers: service, payload: { title: 'Existing row' },
+    });
+    expect(insert.statusCode).toBe(201);
+
+    const url = '/v1/tables/editor_notes/columns';
+    const required = await app.inject({
+      method: 'PATCH', url, headers: service, payload: { columns: [{ name: 'memo', type: 'text', nullable: false }] },
+    });
+    expect(required.statusCode).toBe(400);
+    const nullable = await app.inject({
+      method: 'PATCH', url, headers: service, payload: { columns: [{ name: 'memo', type: 'text' }] },
+    });
+    expect(nullable.statusCode).toBe(200);
+    const tables = await app.inject({ method: 'GET', url: '/v1/tables', headers: service });
+    const table = tables.json().tables.find(({ name }: { name: string }) => name === 'editor_notes');
+    expect(table.columns.map(({ name }: { name: string }) => name)).toEqual(['title', 'memo']);
+    const rows = await app.inject({ method: 'GET', url: '/v1/rest/editor_notes', headers: service });
+    expect(rows.json().data).toMatchObject([{ title: 'Existing row', memo: null }]);
+  });
+
   it('runs SQL queries and manages storage buckets and files', async () => {
     const sqlRes = await app.inject({
       method: 'POST',
@@ -254,7 +309,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
     const uploadRes = await app.inject({
       method: 'POST',
       url: '/v1/storage/buckets/course_pdfs/upload',
-      headers: { 'x-api-key': projectA.anonKey },
+      headers: { 'x-api-key': projectA.serviceKey },
       payload: { path: 'notes/chapter1.txt', contentBase64, mimeType: 'text/plain' },
     });
     expect(uploadRes.statusCode).toBe(201);
@@ -262,7 +317,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
     const downloadRes = await app.inject({
       method: 'GET',
       url: '/v1/storage/buckets/course_pdfs/files/notes/chapter1.txt',
-      headers: { 'x-api-key': projectA.anonKey },
+      headers: { 'x-api-key': projectA.serviceKey },
     });
     expect(downloadRes.statusCode).toBe(200);
     expect(downloadRes.body).toBe('Hello LMS PDF content');
@@ -270,7 +325,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
     const delRes = await app.inject({
       method: 'DELETE',
       url: '/v1/storage/buckets/course_pdfs/files/notes/chapter1.txt',
-      headers: { 'x-api-key': projectA.anonKey },
+      headers: { 'x-api-key': projectA.serviceKey },
     });
     expect(delRes.statusCode).toBe(200);
   });
@@ -446,7 +501,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
     const up = await app.inject({
       method: 'POST',
       url: '/v1/storage/buckets/course_pdfs/upload',
-      headers: { 'x-api-key': projectA.anonKey },
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token}` },
       payload: {
         path: 'signed-test.txt',
         contentBase64: Buffer.from('Secret PDF').toString('base64'),
@@ -458,7 +513,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
     const sign = await app.inject({
       method: 'POST',
       url: '/v1/storage/buckets/course_pdfs/sign',
-      headers: { 'x-api-key': projectA.anonKey },
+      headers: { 'x-api-key': projectA.anonKey, authorization: `Bearer ${token}` },
       payload: { path: 'signed-test.txt', expiresInSeconds: 60 },
     });
     expect(sign.statusCode).toBe(200);
@@ -470,6 +525,82 @@ describe('My Super Base Phase 1 & 2 API', () => {
     });
     expect(dl.statusCode).toBe(200);
     expect(dl.body).toBe('Secret PDF');
+  });
+
+  it('supports owner-managed listings, private files, and participant-only conversations', async () => {
+    const publicKey = { 'x-api-key': projectA.anonKey };
+    const serviceKey = { 'x-api-key': projectA.serviceKey };
+    async function createUser(role: string) {
+      const user = await app.inject({ method: 'POST', url: '/v1/auth/signup', headers: publicKey,
+        payload: { email: `${role}@listings.example`, password: 'listing-test-password' } });
+      expect(user.statusCode).toBe(201);
+      const { user: { id }, accessToken } = user.json();
+      return { id, headers: { ...publicKey, authorization: `Bearer ${accessToken}` } };
+    }
+    const seller = await createUser('seller');
+    const buyer = await createUser('buyer');
+    const stranger = await createUser('stranger');
+    const install = { method: 'POST' as const, url: '/v1/templates/classifieds', headers: serviceKey };
+    expect((await app.inject({ ...install, headers: publicKey })).statusCode).toBe(403);
+    const listingTable = await app.inject(install);
+    expect(listingTable.statusCode).toBe(201);
+    expect(listingTable.json()).toEqual({ table: 'classified_listings', reused: false });
+    const listingUrl = '/v1/rest/classified_listings';
+    const listing = await app.inject({ method: 'POST', url: listingUrl, headers: seller.headers,
+      payload: { title: 'Used bicycle', category: 'cycling' } });
+    expect(listing.statusCode).toBe(201);
+    const listingId = listing.json().data[0].id;
+    const retry = await app.inject(install);
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().reused).toBe(true);
+    const search = await app.inject({ method: 'GET', url: `${listingUrl}?category=eq.cycling&order=title.asc&limit=50&offset=0&count=exact`, headers: publicKey });
+    expect(search.json().total).toBe(1);
+    expect(search.json().data).toMatchObject([{ title: 'Used bicycle', user_id: seller.id }]);
+    const strangerEdit = await app.inject({ method: 'PATCH', url: `${listingUrl}?id=eq.${listingId}`,
+      headers: stranger.headers, payload: { title: 'Different title' } });
+    expect(strangerEdit.json().data).toEqual([]);
+    const sellerEdit = await app.inject({ method: 'PATCH', url: `${listingUrl}?id=eq.${listingId}`,
+      headers: seller.headers, payload: { title: 'Road bicycle' } });
+    expect(sellerEdit.json().data).toMatchObject([{ title: 'Road bicycle' }]);
+
+    const room = await app.inject({ method: 'POST', url: '/v1/realtime/rooms', headers: serviceKey,
+      payload: { userIds: [seller.id, buyer.id] } });
+    expect(room.statusCode).toBe(201);
+    const channel = room.json().room.channel;
+    const message = { channel, payload: { text: 'Is the bike still available?' } };
+    const publish = await app.inject({ method: 'POST', url: '/v1/realtime/publish', headers: buyer.headers, payload: message });
+    expect(publish.statusCode).toBe(201);
+    const history = `/v1/realtime/messages?channel=${encodeURIComponent(channel)}`;
+    const read = await app.inject({ method: 'GET', url: history, headers: seller.headers });
+    expect(read.json().messages).toMatchObject([{ sender_id: buyer.id, payload: message.payload }]);
+    for (const headers of [publicKey, stranger.headers, { 'x-api-key': projectB.anonKey, authorization: buyer.headers.authorization }]) {
+      const denied = await app.inject({ method: 'GET', url: history, headers });
+      expect(denied.statusCode).toBe(403);
+    }
+    const deniedPublish = await app.inject({ method: 'POST', url: '/v1/realtime/publish', headers: stranger.headers, payload: message });
+    expect(deniedPublish.statusCode).toBe(403);
+
+    const files = '/v1/storage/buckets/course_pdfs';
+    const uploadBody = { path: 'listing attachments/seller #1.txt', contentBase64: Buffer.from('Owner file').toString('base64') };
+    const anonymousUpload = await app.inject({ method: 'POST', url: `${files}/upload`, headers: publicKey, payload: uploadBody });
+    expect(anonymousUpload.statusCode).toBe(401);
+    const upload = await app.inject({ method: 'POST', url: `${files}/upload`, headers: seller.headers, payload: uploadBody });
+    expect(upload.statusCode).toBe(201);
+    const overwrite = await app.inject({ method: 'POST', url: `${files}/upload`, headers: buyer.headers, payload: uploadBody });
+    expect(overwrite.statusCode).toBe(403);
+    const signedByBuyer = await app.inject({ method: 'POST', url: `${files}/sign`, headers: buyer.headers, payload: { path: uploadBody.path } });
+    expect(signedByBuyer.statusCode).toBe(404);
+    const filePath = `${files}/files/listing%20attachments/seller%20%231.txt`;
+    const readByBuyer = await app.inject({ method: 'GET', url: filePath, headers: buyer.headers });
+    expect(readByBuyer.statusCode).toBe(404);
+    const signedBySeller = await app.inject({ method: 'POST', url: `${files}/sign`, headers: seller.headers, payload: { path: uploadBody.path } });
+    expect(signedBySeller.statusCode).toBe(200);
+    const signedUrl = signedBySeller.json().signedUrl;
+    expect((await app.inject({ method: 'GET', url: signedUrl })).body).toBe('Owner file');
+    expect((await app.inject({ method: 'DELETE', url: filePath, headers: buyer.headers })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'DELETE', url: filePath, headers: seller.headers })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `${files}/upload`, headers: seller.headers, payload: uploadBody })).statusCode).toBe(201);
+    expect((await app.inject({ method: 'GET', url: signedUrl })).statusCode).toBe(404);
   });
 
   it('deploys & invokes serverless functions, resets passwords, updates plan tiers, logs API calls, and runs AI chat', async () => {
@@ -600,6 +731,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
       headers: { 'x-api-key': projectA.serviceKey },
       payload: {
         name: 'courses',
+        access: 'public',
         columns: [{ name: 'title', type: 'text', nullable: false }],
       },
     });
@@ -609,6 +741,7 @@ describe('My Super Base Phase 1 & 2 API', () => {
       headers: { 'x-api-key': projectA.serviceKey },
       payload: {
         name: 'lessons',
+        access: 'public',
         columns: [
           {
             name: 'course_id',
@@ -797,5 +930,111 @@ describe('My Super Base Phase 1 & 2 API', () => {
       headers: { authorization: `Bearer ${devToken}` },
     });
     expect(meAfter.json().developer.planTier).toBe('custom');
+  });
+
+  it('serves AI plugin manifests, applies LMS blueprint, and completes Backup Snapshot & Restore round-trip', async () => {
+    const pluginManifest = await app.inject({
+      method: 'GET',
+      url: '/.well-known/ai-plugin.json',
+    });
+    expect(pluginManifest.statusCode).toBe(200);
+    expect(pluginManifest.json().name_for_model).toBe('stackwire');
+
+    const mcpManifest = await app.inject({
+      method: 'GET',
+      url: '/v1/mcp/manifest',
+    });
+    expect(mcpManifest.statusCode).toBe(200);
+    expect(mcpManifest.json().configs.antigravity).toBeTruthy();
+    expect(mcpManifest.json().configs.cursor).toBeTruthy();
+
+    const bpList = await app.inject({ method: 'GET', url: '/v1/blueprints' });
+    expect(bpList.statusCode).toBe(200);
+    expect(bpList.json().blueprints.map((b: any) => b.slug)).toContain('lms');
+
+    // Signup fresh developer & create LMS project
+    const devRes = await app.inject({
+      method: 'POST',
+      url: '/v1/dev/signup',
+      payload: { email: 'lms-owner@example.com', password: 'Password123!', fullName: 'LMS Owner' },
+    });
+    expect(devRes.statusCode).toBe(201);
+    const devToken = devRes.json().token;
+
+    const projRes = await app.inject({
+      method: 'POST',
+      url: '/v1/dev/projects',
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: { name: 'LMS Blueprint Test' },
+    });
+    expect(projRes.statusCode).toBe(201);
+    const proj = projRes.json().project;
+
+    // Apply LMS blueprint
+    const applyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/dev/projects/${proj.id}/blueprints/lms`,
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    expect(applyRes.statusCode).toBe(201);
+    expect(applyRes.json().tables).toContain('courses');
+    expect(applyRes.json().tables).toContain('cbt_exams');
+
+    // Verify GET /v1/policies returns RLS rules created by blueprint
+    const polRes = await app.inject({
+      method: 'GET',
+      url: '/v1/policies',
+      headers: { 'x-api-key': proj.serviceKey },
+    });
+    expect(polRes.statusCode).toBe(200);
+    expect(polRes.json().policies.length).toBeGreaterThanOrEqual(5);
+
+    // Insert a course, create backup snapshot, delete course, restore snapshot
+    const ins = await app.inject({
+      method: 'POST',
+      url: '/v1/rest/courses',
+      headers: { 'x-api-key': proj.serviceKey },
+      payload: { title: 'UPSC Foundation Batch', price: 9999, is_published: true },
+    });
+    expect(ins.statusCode).toBe(201);
+    const courseId = ins.json().data[0].id;
+
+    const snapRes = await app.inject({
+      method: 'POST',
+      url: `/v1/dev/projects/${proj.id}/backups`,
+      headers: { authorization: `Bearer ${devToken}` },
+      payload: { label: 'Before course delete' },
+    });
+    expect(snapRes.statusCode).toBe(201);
+    const backupId = snapRes.json().backup.id;
+
+    await app.inject({
+      method: 'DELETE',
+      url: `/v1/rest/courses?id=eq.${courseId}`,
+      headers: { 'x-api-key': proj.serviceKey },
+    });
+
+    const restoreRes = await app.inject({
+      method: 'POST',
+      url: `/v1/dev/projects/${proj.id}/backups/${backupId}/restore`,
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    expect(restoreRes.statusCode).toBe(200);
+    expect(restoreRes.json().restored).toBe(true);
+
+    const coursesAfter = await app.inject({
+      method: 'GET',
+      url: '/v1/rest/courses',
+      headers: { 'x-api-key': proj.serviceKey },
+    });
+    expect(coursesAfter.json().data.some((c: any) => c.title === 'UPSC Foundation Batch')).toBe(true);
+
+    // Clean up snapshot
+    const delSnap = await app.inject({
+      method: 'DELETE',
+      url: `/v1/dev/projects/${proj.id}/backups/${backupId}`,
+      headers: { authorization: `Bearer ${devToken}` },
+    });
+    expect(delSnap.statusCode).toBe(200);
   });
 });
