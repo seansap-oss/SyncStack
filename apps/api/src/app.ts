@@ -40,8 +40,14 @@ export async function buildApp(options: BuildAppOptions) {
 
   await runMigrations(db);
 
-  const app = Fastify({ logger });
-  await app.register(cors, { origin: true });
+  const app = Fastify({ logger, bodyLimit: 10 * 1024 * 1024 });
+  const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  await app.register(cors, {
+    origin: allowedOrigins.length > 0 ? allowedOrigins : true,
+  });
   await app.register(websocket);
 
   // Strict Security Headers
@@ -49,17 +55,42 @@ export async function buildApp(options: BuildAppOptions) {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
-    reply.header('Permissions-Policy', 'camera=(self), microphone=(self)');
+    reply.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
+    reply.header('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     return payload;
   });
 
-  // Sliding-window Rate Limiter (300 req/min per IP by default)
+  // Sliding-window Rate Limiter (300 req/min general; 20 req/min on auth endpoints)
   const rateLimitMax = Number(process.env.RATE_LIMIT_MAX ?? 300);
+  const authRateLimitMax = Number(process.env.AUTH_RATE_LIMIT_MAX ?? 20);
   const ipBuckets = new Map<string, { count: number; resetAt: number }>();
+  const authBuckets = new Map<string, { count: number; resetAt: number }>();
   app.addHook('onRequest', async (request, reply) => {
     if (inMemoryDb || rateLimitMax <= 0) return;
     const ip = request.ip ?? 'unknown';
     const now = Date.now();
+    const urlPath = request.url.split('?')[0] ?? '';
+
+    const isAuthEndpoint =
+      urlPath === '/v1/dev/login' ||
+      urlPath === '/v1/dev/signup' ||
+      urlPath === '/v1/auth/login' ||
+      urlPath === '/v1/auth/signup' ||
+      urlPath === '/v1/auth/request-reset' ||
+      urlPath === '/v1/auth/reset-password';
+
+    if (isAuthEndpoint && authRateLimitMax > 0) {
+      const aBucket = authBuckets.get(ip);
+      if (!aBucket || now > aBucket.resetAt) {
+        authBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      } else {
+        aBucket.count += 1;
+        if (aBucket.count > authRateLimitMax) {
+          return reply.code(429).send({ error: 'Too many authentication attempts. Try again in a minute.' });
+        }
+      }
+    }
+
     const bucket = ipBuckets.get(ip);
     if (!bucket || now > bucket.resetAt) {
       ipBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
@@ -88,7 +119,7 @@ export async function buildApp(options: BuildAppOptions) {
   registerPolicyRoutes(app, db, auth.requireServiceKey);
   registerRestRoutes(app, db, auth.requireProjectKey, realtimeHub);
   registerRealtimeRoutes(app, db, realtimeHub, auth.requireProjectKey);
-  registerSqlRoutes(app, db, auth.requireServiceKey);
+  registerSqlRoutes(app, db, auth.requireServiceKey, config.trustedExecution);
   registerStorageRoutes(app, db, config, {
     requireProjectKey: auth.requireProjectKey,
     requireServiceKey: auth.requireServiceKey,
@@ -98,7 +129,7 @@ export async function buildApp(options: BuildAppOptions) {
   registerFunctionRoutes(app, db, {
     requireProjectKey: auth.requireProjectKey,
     requireServiceKey: auth.requireServiceKey,
-  });
+  }, config.trustedExecution);
   registerAiRoutes(app, db, auth.requireAdminSecret);
   registerLogRoutes(app, db, auth.requireServiceKey);
 
