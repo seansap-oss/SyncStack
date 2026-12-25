@@ -31,12 +31,13 @@ const MCP_TOOLS = [
   },
   {
     name: 'create_table',
-    description: 'Create a PostgreSQL table in a project schema.',
+    description: 'Create a PostgreSQL table in a project schema. New tables default to service-only access.',
     inputSchema: {
       type: 'object',
       properties: {
         projectId: { type: 'string' },
         name: { type: 'string' },
+        access: { type: 'string', enum: ['private', 'public'] },
         columns: {
           type: 'array',
           items: {
@@ -325,25 +326,21 @@ Spec URL: ${baseUrl}/v1/openapi.json
             data = res.rows;
             break;
           }
-          case 'create_table': {
-            const schemaIdent = quoteIdent(projectSchemaName(String(args.projectId)), 'schema');
-            const tableIdent = quoteIdent(String(args.name), 'table name');
-            const cols = (args.columns as Array<{ name: string; type: string; nullable?: boolean }>)
-              .map((c) => {
-                const ci = quoteIdent(c.name, 'column name');
-                const pgType = c.type.toUpperCase();
-                return `${ci} ${pgType}${c.nullable === false ? ' NOT NULL' : ''}`;
-              })
-              .join(', ');
-            await db.exec(
-              `CREATE TABLE ${schemaIdent}.${tableIdent} ("id" UUID PRIMARY KEY DEFAULT gen_random_uuid(), "created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW(), ${cols})`
-            );
-            const tid = randomUUID();
-            await db.query(
-              `INSERT INTO _msb_tables (id, project_id, name, schema_def) VALUES ($1, $2, $3, $4::jsonb)`,
-              [tid, args.projectId, args.name, JSON.stringify(args.columns)]
-            );
-            data = { id: tid, name: args.name, columns: args.columns };
+          case 'create_table':
+          case 'run_sql': {
+            const ownerKey = scopedProjectId ? apiKey!.trim() : (await db.query<{ service_key: string }>(
+              `SELECT service_key FROM _msb_projects WHERE id = $1`, [args.projectId]
+            )).rows[0]?.service_key;
+            if (!ownerKey) throw new Error('Project not found');
+            const createTable = toolName === 'create_table';
+            const response = await app.inject({
+              method: 'POST', url: createTable ? '/v1/tables' : '/v1/sql',
+              headers: { 'x-api-key': ownerKey },
+              payload: createTable ? { name: args.name, columns: args.columns, access: args.access } : { query: args.query },
+            });
+            const result = response.json();
+            if (response.statusCode >= 400) throw new Error(result.error ?? 'Project operation failed');
+            data = createTable ? result.table : result;
             break;
           }
           case 'set_table_policy': {
@@ -375,17 +372,6 @@ Spec URL: ${baseUrl}/v1/openapi.json
               `SELECT * FROM ${schemaIdent}.${tableIdent} LIMIT ${limit}`
             );
             data = res.rows;
-            break;
-          }
-          case 'run_sql': {
-            const schemaIdent = quoteIdent(projectSchemaName(String(args.projectId)), 'schema');
-            await db.exec(`SET search_path TO ${schemaIdent}, public`);
-            try {
-              const res = await db.query(String(args.query));
-              data = { rows: res.rows, rowCount: res.rowCount };
-            } finally {
-              await db.exec(`SET search_path TO public`).catch(() => {});
-            }
             break;
           }
           case 'list_buckets': {
@@ -464,6 +450,69 @@ Spec URL: ${baseUrl}/v1/openapi.json
       jsonrpc: '2.0',
       id,
       error: { code: -32601, message: `Method not found: ${body?.method}` },
+    });
+  });
+
+  // Universal AI Plugin Manifest (ChatGPT / Codex / Agent Loaders)
+  app.get('/.well-known/ai-plugin.json', async (request, reply) => {
+    const baseUrl = `${request.protocol}://${request.hostname}`;
+    return reply.send({
+      schema_version: 'v1',
+      name_for_human: 'Stackwire Cloud',
+      name_for_model: 'stackwire',
+      description_for_human:
+        'Create and manage Postgres tables, RLS policies, Auth, Storage, Realtime, Edge Functions, and one-click LMS/ERP/Store blueprints.',
+      description_for_model:
+        'Use Stackwire Cloud APIs or MCP server to provision PostgreSQL schemas, run SQL, manage row access policies, store files, manage auth users, and apply one-click blueprints (lms, erp, store, chat).',
+      auth: {
+        type: 'service_http',
+        authorization_type: 'custom',
+        custom_auth_header: 'x-api-key',
+      },
+      api: {
+        type: 'openapi',
+        url: `${baseUrl}/v1/openapi.json`,
+        is_user_authenticated: false,
+      },
+      logo_url: `${baseUrl}/favicon.ico`,
+      contact_email: 'support@stackwire.cloud',
+      legal_info_url: baseUrl,
+    });
+  });
+
+  // Machine-readable MCP Discovery Manifest (Antigravity, Cursor, Claude, Codex, Gemini)
+  app.get('/v1/mcp/manifest', async (request, reply) => {
+    const baseUrl = `${request.protocol}://${request.hostname}`;
+    return reply.send({
+      name: 'stackwire',
+      version: '1.0.0',
+      mcpUrl: `${baseUrl}/v1/mcp`,
+      openApiUrl: `${baseUrl}/v1/openapi.json`,
+      aiPluginUrl: `${baseUrl}/.well-known/ai-plugin.json`,
+      llmsTxtUrl: `${baseUrl}/llms.txt`,
+      authHeader: 'x-api-key',
+      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
+      configs: {
+        antigravity: {
+          mcpServers: {
+            stackwire: { url: `${baseUrl}/v1/mcp`, headers: { 'x-api-key': '<PROJECT_SERVICE_KEY>' } },
+          },
+        },
+        cursor: {
+          mcpServers: {
+            stackwire: { url: `${baseUrl}/v1/mcp`, headers: { 'x-api-key': '<PROJECT_SERVICE_KEY>' } },
+          },
+        },
+        claudeDesktop: {
+          mcpServers: {
+            stackwire: { url: `${baseUrl}/v1/mcp`, headers: { 'x-api-key': '<PROJECT_SERVICE_KEY>' } },
+          },
+        },
+        codex: {
+          command: 'curl',
+          notes: `Read ${baseUrl}/llms.txt and call ${baseUrl}/v1/mcp with header x-api-key`,
+        },
+      },
     });
   });
 }

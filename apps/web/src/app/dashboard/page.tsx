@@ -1116,6 +1116,50 @@ export default function DeveloperDashboardPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* One-Click Backend Blueprints */}
+                  <div className={`rounded-xl border p-5 space-y-4 ${t.card}`}>
+                    <div>
+                      <h3 className={`text-sm font-bold ${t.heading}`}>
+                        One-Click Backend Blueprints
+                      </h3>
+                      <p className={`text-xs ${t.muted}`}>
+                        Instantly create real Postgres tables and safe RLS policies for common apps.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                      {[
+                        { slug: 'lms', name: 'Coaching LMS & CBT', desc: 'Courses, lessons, enrollments, exams & submissions' },
+                        { slug: 'erp', name: 'Business / School ERP', desc: 'Students, staff, invoices, attendance & inventory' },
+                        { slug: 'store', name: 'Store & Classifieds', desc: 'Catalog items, orders & reviews' },
+                        { slug: 'chat', name: 'Realtime Chat', desc: 'Chat rooms & persistent messages' },
+                      ].map((bp) => (
+                        <div key={bp.slug} className={`flex flex-col justify-between rounded-xl border p-4 ${t.subcard}`}>
+                          <div>
+                            <div className={`text-xs font-bold ${t.heading}`}>{bp.name}</div>
+                            <p className={`mt-1 text-[11px] ${t.muted}`}>{bp.desc}</p>
+                          </div>
+                          <button
+                            onClick={async () => {
+                              try {
+                                const res = await devFetch<{ name: string; tables: string[] }>(
+                                  `/v1/dev/projects/${activeProj.id}/blueprints/${bp.slug}`,
+                                  { method: 'POST' }
+                                );
+                                await loadProjectWorkspace(activeProj);
+                                flashStatus(`Launched ${res.name} (${res.tables.length} tables)`);
+                              } catch (err: any) {
+                                flashStatus(err?.message ?? 'Failed to apply blueprint');
+                              }
+                            }}
+                            className="mt-3 w-full rounded-lg bg-emerald-500 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-emerald-400"
+                          >
+                            Launch {bp.slug.toUpperCase()}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -2162,60 +2206,116 @@ export default function DeveloperDashboardPage() {
                 </div>
               )}
 
-              {/* API DOCS & MCP */}
+              {/* API DOCS & UNIVERSAL AI PLUGIN HUB */}
               {tab === 'docs' && activeProj && (
-                <div className="p-6 space-y-6">
-                  <div className={`rounded-xl border p-5 space-y-4 ${t.card}`}>
-                    <h3 className={`text-sm font-bold ${t.heading}`}>
-                      1-Prompt VibeCoder Setup (Bolt, Cursor, ChatGPT, Claude, Gemini)
-                    </h3>
+                <div className="p-6 space-y-6 max-w-5xl">
+                  <div>
+                    <h1 className={`text-xl font-bold ${t.heading}`}>AI Plugin &amp; Developer Hub</h1>
                     <p className={`text-xs ${t.muted}`}>
-                      Paste this prompt into any AI coder so it builds tables, auth, storage, and UI
-                      automatically on your Stackwire project:
+                      Connect <strong>Antigravity</strong>, <strong>Cursor</strong>,{' '}
+                      <strong>Claude Desktop</strong>, <strong>Codex</strong>,{' '}
+                      <strong>ChatGPT</strong>, or <strong>Gemini</strong> to configure{' '}
+                      <strong>{activeProj.name}</strong> automatically.
                     </p>
+                  </div>
+
+                  <div className={`rounded-xl border p-5 space-y-3 ${t.card}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className={`text-sm font-bold ${t.heading}`}>
+                        1-Prompt AI Builder Setup (Any AI)
+                      </h3>
+                      <button
+                        onClick={() =>
+                          copyText(
+                            'ai-prompt',
+                            `Use Stackwire Cloud as my backend (${API_BASE}).\nRead ${API_BASE}/llms.txt for full docs.\nPlugin manifest: ${API_BASE}/.well-known/ai-plugin.json\nMCP endpoint: ${API_BASE}/v1/mcp (header x-api-key)\nPublic Anon Key: ${activeProj.anonKey}\nUse @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`
+                          )
+                        }
+                        className="flex items-center gap-1 rounded bg-emerald-500 px-3 py-1 text-[11px] font-bold text-zinc-950"
+                      >
+                        <Copy className="h-3 w-3" />
+                        {copiedId === 'ai-prompt' ? 'Copied!' : 'Copy Prompt'}
+                      </button>
+                    </div>
                     <pre className={`overflow-auto rounded-lg p-4 font-mono text-xs whitespace-pre-wrap ${t.codeBg}`}>
 {`Use Stackwire Cloud as my backend (${API_BASE}).
 Read ${API_BASE}/llms.txt for full docs.
+Plugin manifest: ${API_BASE}/.well-known/ai-plugin.json
+MCP endpoint: ${API_BASE}/v1/mcp (header x-api-key)
 Public Anon Key: ${activeProj.anonKey}
 Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                     </pre>
                   </div>
 
                   <div className="grid gap-4 lg:grid-cols-2">
-                    <div className={`rounded-xl border p-5 space-y-2 ${t.card}`}>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
-                        Cursor / Claude Desktop / Antigravity MCP Config
-                      </h4>
+                    <div className={`rounded-xl border p-5 space-y-3 ${t.card}`}>
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
+                          Antigravity / Cursor / Claude / Codex MCP
+                        </h4>
+                        <button
+                          onClick={() =>
+                            copyText(
+                              'mcp-json',
+                              JSON.stringify(
+                                {
+                                  mcpServers: {
+                                    stackwire: {
+                                      url: `${API_BASE}/v1/mcp`,
+                                      headers: { 'x-api-key': activeProj.serviceKey },
+                                    },
+                                  },
+                                },
+                                null,
+                                2
+                              )
+                            )
+                          }
+                          className={`text-[11px] text-emerald-500 hover:underline`}
+                        >
+                          {copiedId === 'mcp-json' ? 'Copied!' : 'Copy JSON'}
+                        </button>
+                      </div>
                       <pre className={`overflow-auto rounded-lg p-3 font-mono text-[11px] ${t.codeBg}`}>
 {`{
   "mcpServers": {
     "stackwire": {
       "url": "${API_BASE}/v1/mcp",
       "headers": {
-        "x-api-key": "${activeProj.serviceKey}"
+        "x-api-key": "${showServiceKey ? activeProj.serviceKey : `${activeProj.serviceKey.slice(0, 14)}••••••••••••`}"
       }
     }
   }
 }`}
                       </pre>
                     </div>
-                    <div className={`rounded-xl border p-5 space-y-2 ${t.card}`}>
+
+                    <div className={`rounded-xl border p-5 space-y-2.5 ${t.card}`}>
                       <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-500">
-                        ChatGPT Custom GPT Actions &amp; llms.txt
+                        Plugin Discovery URLs (ChatGPT / Gemini / Agents)
                       </h4>
                       <div className="space-y-2 text-xs">
-                        <div>
-                          <div className={t.muted}>OpenAPI 3.0 Spec URL (Import in ChatGPT):</div>
-                          <code className={`mt-1 block rounded p-2 font-mono ${t.codeBg}`}>
-                            {API_BASE}/v1/openapi.json
-                          </code>
-                        </div>
-                        <div>
-                          <div className={t.muted}>AI Coder Docs URL (/llms.txt):</div>
-                          <code className={`mt-1 block rounded p-2 font-mono ${t.codeBg}`}>
-                            {API_BASE}/llms.txt
-                          </code>
-                        </div>
+                        {[
+                          ['AI Plugin Manifest', `${API_BASE}/.well-known/ai-plugin.json`, 'plugin-url'],
+                          ['MCP Discovery JSON', `${API_BASE}/v1/mcp/manifest`, 'mcp-manifest'],
+                          ['OpenAPI 3.0 Spec (ChatGPT Actions)', `${API_BASE}/v1/openapi.json`, 'openapi-url'],
+                          ['AI Docs (/llms.txt for Gemini)', `${API_BASE}/llms.txt`, 'llms-url'],
+                        ].map(([label, url, id]) => (
+                          <div key={id}>
+                            <div className="flex justify-between">
+                              <span className={t.muted}>{label}</span>
+                              <button
+                                onClick={() => copyText(id, url)}
+                                className="text-[11px] text-emerald-500 hover:underline"
+                              >
+                                {copiedId === id ? 'Copied' : 'Copy'}
+                              </button>
+                            </div>
+                            <code className={`mt-1 block truncate rounded p-2 font-mono text-[11px] ${t.codeBg}`}>
+                              {url}
+                            </code>
+                          </div>
+                        ))}
                       </div>
                     </div>
                   </div>
@@ -2671,6 +2771,25 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                             </td>
                             <td className="px-4 py-2.5 text-right">
                               <div className="flex items-center justify-end gap-3">
+                                <button
+                                  onClick={async () => {
+                                    if (!window.confirm(`Restore "${b.label}"? Missing tables/rows/policies from this snapshot will be restored.`))
+                                      return;
+                                    try {
+                                      const res = await devFetch<{ tablesRestored: number }>(
+                                        `/v1/dev/projects/${activeProj.id}/backups/${b.id}/restore`,
+                                        { method: 'POST' }
+                                      );
+                                      await loadProjectWorkspace(activeProj);
+                                      flashStatus(`Restored snapshot (${res.tablesRestored} tables)`);
+                                    } catch (err: any) {
+                                      flashStatus(err?.message ?? 'Restore failed');
+                                    }
+                                  }}
+                                  className="font-semibold text-amber-500 hover:underline"
+                                >
+                                  Restore
+                                </button>
                                 <button
                                   onClick={async () => {
                                     const data = await devFetch<Record<string, unknown>>(

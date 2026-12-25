@@ -7,6 +7,7 @@ import type { ProjectRecord } from '../types.js';
 import { generateApiKey, hashPassword, signToken, verifyPassword, verifyToken } from '../utils/crypto.js';
 import { projectSchemaName, quoteIdent } from '../utils/identifiers.js';
 import { saveProjectBackupSnapshot } from './backups.js';
+import { applyBlueprintToProject, BLUEPRINTS } from '../utils/blueprints.js';
 
 interface DevRow {
   id: string;
@@ -603,5 +604,120 @@ export function registerDeveloperRoutes(
 
     await db.query(`DELETE FROM _msb_backups WHERE id = $1 AND project_id = $2`, [backupId, id]);
     return reply.send({ deleted: backupId });
+  });
+
+  app.post('/v1/dev/projects/:id/backups/:backupId/restore', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id, backupId } = request.params as { id: string; backupId: string };
+    const own = await db.query(
+      `SELECT id FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!own.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    const bRes = await db.query<{ snapshot: any }>(
+      `SELECT snapshot FROM _msb_backups WHERE id = $1 AND project_id = $2 LIMIT 1`,
+      [backupId, id]
+    );
+    const snap = bRes.rows[0]?.snapshot;
+    if (!snap) return reply.code(404).send({ error: 'Backup snapshot not found' });
+
+    const schemaIdent = quoteIdent(projectSchemaName(id), 'schema');
+    await db.exec(`CREATE SCHEMA IF NOT EXISTS ${schemaIdent}`);
+
+    // Restore tables & rows
+    const pgTypes: Record<string, string> = {
+      text: 'TEXT',
+      integer: 'INTEGER',
+      bigint: 'BIGINT',
+      numeric: 'NUMERIC',
+      boolean: 'BOOLEAN',
+      timestamp: 'TIMESTAMPTZ',
+      timestamptz: 'TIMESTAMPTZ',
+      jsonb: 'JSONB',
+      uuid: 'UUID',
+    };
+
+    const tablesArr: Array<{ name: string; schema_def: Array<{ name: string; type: string }> }> =
+      Array.isArray(snap.tables) ? snap.tables : [];
+    for (const tbl of tablesArr) {
+      const tableIdent = quoteIdent(tbl.name, 'table name');
+      const cols = Array.isArray(tbl.schema_def) ? tbl.schema_def : [];
+      const colDefs = [
+        `"id" UUID PRIMARY KEY DEFAULT gen_random_uuid()`,
+        `"created_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+        `"updated_at" TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
+        ...cols
+          .filter((c) => !['id', 'created_at', 'updated_at'].includes(c.name))
+          .map((c) => `${quoteIdent(c.name, 'column name')} ${pgTypes[c.type] ?? 'TEXT'}`),
+      ].join(', ');
+      await db.exec(`CREATE TABLE IF NOT EXISTS ${schemaIdent}.${tableIdent} (${colDefs});`);
+      await db.query(
+        `INSERT INTO _msb_tables (id, project_id, name, schema_def)
+         VALUES ($1, $2, $3, $4::jsonb)
+         ON CONFLICT (project_id, name) DO NOTHING`,
+        [randomUUID(), id, tbl.name, JSON.stringify(cols)]
+      );
+
+      const rows: Record<string, unknown>[] = Array.isArray(snap.data?.[tbl.name])
+        ? snap.data[tbl.name]
+        : [];
+      for (const row of rows) {
+        const keys = Object.keys(row);
+        if (!keys.length) continue;
+        const colIdents = keys.map((k) => quoteIdent(k, 'column name')).join(', ');
+        const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
+        const vals = keys.map((k) => {
+          const v = row[k];
+          return v && typeof v === 'object' ? JSON.stringify(v) : v;
+        });
+        await db.query(
+          `INSERT INTO ${schemaIdent}.${tableIdent} (${colIdents}) VALUES (${placeholders}) ON CONFLICT (id) DO NOTHING`,
+          vals
+        ).catch(() => {});
+      }
+    }
+
+    // Restore policies
+    const pols = Array.isArray(snap.policies) ? snap.policies : [];
+    for (const pol of pols) {
+      await db.query(
+        `INSERT INTO _msb_policies (id, project_id, table_name, select_rule, insert_rule, update_rule, delete_rule, owner_column)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (project_id, table_name)
+         DO UPDATE SET select_rule = EXCLUDED.select_rule, insert_rule = EXCLUDED.insert_rule,
+           update_rule = EXCLUDED.update_rule, delete_rule = EXCLUDED.delete_rule, owner_column = EXCLUDED.owner_column`,
+        [randomUUID(), id, pol.table_name, pol.select_rule, pol.insert_rule, pol.update_rule, pol.delete_rule, pol.owner_column]
+      );
+    }
+
+    return reply.send({ restored: true, backupId, tablesRestored: tablesArr.length });
+  });
+
+  app.get('/v1/blueprints', async (_request, reply) => {
+    return reply.send({
+      blueprints: BLUEPRINTS.map((b) => ({
+        slug: b.slug,
+        name: b.name,
+        description: b.description,
+        tables: b.tables.map((t) => t.name),
+      })),
+    });
+  });
+
+  app.post('/v1/dev/projects/:id/blueprints/:slug', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id, slug } = request.params as { id: string; slug: string };
+    const own = await db.query(
+      `SELECT id FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!own.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    const result = await applyBlueprintToProject(db, id, slug);
+    if (!result) return reply.code(404).send({ error: `Blueprint "${slug}" not found` });
+    return reply.code(201).send(result);
   });
 }
