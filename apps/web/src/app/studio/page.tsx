@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { API_BASE, apiFetch, formatPrice, type CurrencyCode, type Product, type StoreSettings } from '@/lib/api';
 
-type Tab = 'store' | 'ai' | 'projects' | 'tables' | 'sql' | 'functions' | 'users' | 'storage' | 'logs';
+type Tab = 'store' | 'traffic' | 'ai' | 'projects' | 'tables' | 'sql' | 'functions' | 'users' | 'storage' | 'logs';
 
 interface Project {
   id: string;
@@ -159,6 +159,23 @@ export default function StudioPage() {
   const [policyInsert, setPolicyInsert] = useState('public');
   const [policyUpdate, setPolicyUpdate] = useState('public');
   const [policyDelete, setPolicyDelete] = useState('public');
+
+  // Social Traffic Analytics
+  const [analytics, setAnalytics] = useState<{
+    totals: { visits: number; signups: number; orders: number };
+    sources: Array<{ source: string; visits: number; signups: number; orders: number; conversionPct: number }>;
+    recent: Array<{ id: string; event_type: string; utm_source: string; utm_medium: string; path: string; created_at: string }>;
+  } | null>(null);
+  const [copiedUtm, setCopiedUtm] = useState('');
+
+  async function loadAnalytics() {
+    try {
+      const res = await apiFetch<NonNullable<typeof analytics>>('/v1/admin/analytics', { adminSecret });
+      setAnalytics(res);
+    } catch (err) {
+      fail(err);
+    }
+  }
 
   function flash(msg: string) {
     setErrorMsg('');
@@ -749,6 +766,7 @@ export default function StudioPage() {
         <nav className="flex-1 space-y-1">
           {[
             { id: 'store', label: 'Store, Menus, Pricing & Pay', icon: ShoppingBag },
+            { id: 'traffic', label: 'Traffic & Social Tracker', icon: Activity },
             { id: 'ai', label: 'AI Copilot (Claude/GPT/Gemini)', icon: Sparkles },
             { id: 'projects', label: 'Projects, Tiers & MCP', icon: KeyRound },
             { id: 'tables', label: 'Table Editor', icon: Table2 },
@@ -760,7 +778,10 @@ export default function StudioPage() {
           ].map((item) => (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id as Tab)}
+              onClick={() => {
+                setActiveTab(item.id as Tab);
+                if (item.id === 'traffic') loadAnalytics();
+              }}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition ${
                 activeTab === item.id
                   ? 'bg-gradient-to-r from-violet-500/25 to-cyan-500/20 text-cyan-300 ring-1 ring-cyan-400/30'
@@ -1541,6 +1562,123 @@ export default function StudioPage() {
               {fnOutput && (
                 <pre className="rounded-xl bg-[#080a12] p-3 text-xs text-zinc-200">{fnOutput}</pre>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB: TRAFFIC & SOCIAL TRACKER */}
+        {activeTab === 'traffic' && (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-white">Social Traffic &amp; Signup Tracker</h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Live visits and signups attributed to Instagram, Facebook, YouTube, TikTok, and Direct links.
+                </p>
+              </div>
+              <button
+                onClick={loadAnalytics}
+                className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Refresh Stats
+              </button>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-4">
+              {[
+                ['Total Visits', analytics?.totals.visits ?? 0],
+                ['Developer Signups', analytics?.totals.signups ?? 0],
+                ['Orders', analytics?.totals.orders ?? 0],
+                [
+                  'Conversion Rate',
+                  analytics && analytics.totals.visits > 0
+                    ? `${Math.round((analytics.totals.signups / analytics.totals.visits) * 100)}%`
+                    : '0%',
+                ],
+              ].map(([label, val]) => (
+                <div key={String(label)} className="rounded-2xl border border-white/10 bg-[#0d1221] p-4">
+                  <div className="text-xs text-zinc-400">{label}</div>
+                  <div className="mt-1 text-2xl font-bold text-white">{val}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Ready-to-copy UTM links */}
+            <div className="rounded-2xl border border-white/10 bg-[#0d1221] p-5 space-y-3">
+              <h3 className="text-sm font-bold text-white">Ready-to-Copy Social Campaign Links</h3>
+              <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                {[
+                  ['Instagram', 'instagram', 'social'],
+                  ['Facebook', 'facebook', 'social'],
+                  ['YouTube', 'youtube', 'video'],
+                  ['TikTok', 'tiktok', 'video'],
+                ].map(([label, src, med]) => {
+                  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+                  const link = `${origin}/?utm_source=${src}&utm_medium=${med}`;
+                  return (
+                    <div key={src} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-cyan-300">{label}</div>
+                        <div className="truncate font-mono text-[11px] text-zinc-400">{link}</div>
+                      </div>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(link);
+                          setCopiedUtm(src);
+                          setTimeout(() => setCopiedUtm(''), 1800);
+                        }}
+                        className="shrink-0 rounded bg-cyan-500/20 px-2.5 py-1 text-[11px] font-semibold text-cyan-300"
+                      >
+                        {copiedUtm === src ? 'Copied!' : 'Copy'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Breakdown by Platform */}
+            <div className="rounded-2xl border border-white/10 bg-[#0d1221] p-5 space-y-3">
+              <h3 className="text-sm font-bold text-white">Traffic Breakdown by Source</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/10 text-zinc-400">
+                    <tr>
+                      <th className="py-2 pr-4">Platform / Source</th>
+                      <th className="py-2 px-3">Visits</th>
+                      <th className="py-2 px-3">Signups</th>
+                      <th className="py-2 px-3">Conversion</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {(analytics?.sources ?? []).map((s) => {
+                      const maxVisits = Math.max(1, ...(analytics?.sources ?? []).map((x) => x.visits));
+                      const barPct = Math.round((s.visits / maxVisits) * 100);
+                      return (
+                        <tr key={s.source}>
+                          <td className="py-2.5 pr-4">
+                            <div className="font-semibold capitalize text-white">{s.source}</div>
+                            <div className="mt-1 h-1.5 w-32 overflow-hidden rounded-full bg-white/10">
+                              <div className="h-full bg-cyan-400" style={{ width: `${barPct}%` }} />
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-zinc-200">{s.visits}</td>
+                          <td className="py-2.5 px-3 text-emerald-400 font-semibold">{s.signups}</td>
+                          <td className="py-2.5 px-3 text-zinc-300">{s.conversionPct}%</td>
+                        </tr>
+                      );
+                    })}
+                    {(analytics?.sources ?? []).length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="py-6 text-center text-zinc-500">
+                          No visits tracked yet. Share one of the UTM links above or click Refresh Stats.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}

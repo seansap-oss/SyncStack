@@ -473,6 +473,26 @@ export default function DeveloperDashboardPage() {
       window.localStorage.setItem('msb_dev_token', res.token);
       setToken(res.token);
       setDev(res.developer);
+
+      if (authMode === 'signup') {
+        try {
+          const rawUtm = window.localStorage.getItem('stackwire_utm');
+          const utm = rawUtm ? JSON.parse(rawUtm) : {};
+          fetch(`${API_BASE}/v1/analytics/track`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              eventType: 'signup',
+              utmSource: utm.utmSource || 'direct',
+              utmMedium: utm.utmMedium || '',
+              utmCampaign: utm.utmCampaign || '',
+              path: '/dashboard',
+            }),
+          }).catch(() => {});
+        } catch {
+          // ignore
+        }
+      }
     } catch (err: any) {
       setAuthError(err?.message ?? 'Authentication failed');
     }

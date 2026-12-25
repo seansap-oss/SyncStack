@@ -21,6 +21,8 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEVELOPER_TOKEN_KEY,
+  STACKWIRE_RELEASE,
   apiFetch,
   formatPrice,
   type BrandedReceipt,
@@ -134,7 +136,86 @@ export default function StorefrontPage() {
   ]);
 
   useEffect(() => {
-    setIsSignedIn(Boolean(window.localStorage.getItem('msb_dev_token')));
+    // Capture UTM source/medium/campaign once per session for social tracking
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const urlSource = params.get('utm_source');
+      const urlMedium = params.get('utm_medium') ?? '';
+      const urlCampaign = params.get('utm_campaign') ?? '';
+      if (urlSource) {
+        window.localStorage.setItem(
+          'stackwire_utm',
+          JSON.stringify({ utmSource: urlSource, utmMedium: urlMedium, utmCampaign: urlCampaign })
+        );
+      }
+      if (!window.sessionStorage.getItem('stackwire_visit_tracked')) {
+        window.sessionStorage.setItem('stackwire_visit_tracked', '1');
+        const savedRaw = window.localStorage.getItem('stackwire_utm');
+        const saved = savedRaw ? JSON.parse(savedRaw) : {};
+        apiFetch('/v1/analytics/track', {
+          method: 'POST',
+          body: JSON.stringify({
+            eventType: 'visit',
+            utmSource: urlSource || saved.utmSource || 'direct',
+            utmMedium: urlMedium || saved.utmMedium || '',
+            utmCampaign: urlCampaign || saved.utmCampaign || '',
+            path: window.location.pathname,
+            referrer: document.referrer || '',
+          }),
+        }).catch(() => {});
+      }
+    } catch {
+      // Ignore analytics errors
+    }
+
+    let sessionCheck: AbortController | undefined;
+
+    async function checkDeveloperSession() {
+      sessionCheck?.abort();
+      const token = window.localStorage.getItem(DEVELOPER_TOKEN_KEY);
+      if (!token) {
+        setIsSignedIn(false);
+        return;
+      }
+
+      sessionCheck = new AbortController();
+      const { signal } = sessionCheck;
+      try {
+        await apiFetch('/v1/dev/me', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal,
+        });
+        if (!signal.aborted && window.localStorage.getItem(DEVELOPER_TOKEN_KEY) === token) {
+          setIsSignedIn(true);
+        }
+      } catch {
+        if (!signal.aborted && window.localStorage.getItem(DEVELOPER_TOKEN_KEY) === token) {
+          setIsSignedIn(false);
+        }
+      }
+    }
+
+    function onStorage(event: StorageEvent) {
+      if (
+        event.storageArea === window.localStorage &&
+        (event.key === DEVELOPER_TOKEN_KEY || event.key === null)
+      ) {
+        setIsSignedIn(false);
+        void checkDeveloperSession();
+      }
+    }
+
+    void checkDeveloperSession();
+    window.addEventListener('focus', checkDeveloperSession);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      sessionCheck?.abort();
+      window.removeEventListener('focus', checkDeveloperSession);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
+
+  useEffect(() => {
     apiFetch<StoreSettings>('/v1/store/settings')
       .then((s) => {
         setSettings(s);
@@ -716,7 +797,7 @@ export default function StorefrontPage() {
             onTouchEnd={cancelCopyrightHold}
             className="select-none cursor-default"
           >
-            &copy; {new Date().getFullYear()} {settings.brandName}.{' '}
+            &copy; {new Date().getFullYear()} StackWire · {STACKWIRE_RELEASE}.{' '}
             {settings.footerText ?? 'All rights reserved.'}
           </span>
           <span>Support: {settings.supportEmail}</span>

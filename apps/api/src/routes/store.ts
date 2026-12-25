@@ -629,4 +629,97 @@ export function registerStoreRoutes(
       return reply.send({ order: res.rows[0] });
     }
   );
+
+  // Public UTM Social Traffic & Signup Tracker
+  app.post('/v1/analytics/track', async (request, reply) => {
+    const schema = z.object({
+      eventType: z.enum(['visit', 'signup', 'order']).default('visit'),
+      utmSource: z.string().max(60).optional().default('direct'),
+      utmMedium: z.string().max(60).optional().default(''),
+      utmCampaign: z.string().max(80).optional().default(''),
+      path: z.string().max(200).optional().default('/'),
+      referrer: z.string().max(300).optional().default(''),
+    });
+    const parsed = schema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Invalid analytics payload' });
+    }
+    const d = parsed.data;
+    const cleanSource = (d.utmSource || 'direct')
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 40) || 'direct';
+
+    await db.query(
+      `INSERT INTO _msb_analytics_events (id, event_type, utm_source, utm_medium, utm_campaign, path, referrer)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        randomUUID(),
+        d.eventType,
+        cleanSource,
+        d.utmMedium.trim().slice(0, 60),
+        d.utmCampaign.trim().slice(0, 80),
+        d.path.trim().slice(0, 200),
+        d.referrer.trim().slice(0, 300),
+      ]
+    );
+    return reply.code(201).send({ tracked: true, utmSource: cleanSource });
+  });
+
+  // Admin Traffic Breakdown by Social Source
+  app.get(
+    '/v1/admin/analytics',
+    { preHandler: requireAdminSecret },
+    async (_request, reply) => {
+      const bySourceRes = await db.query<{
+        utm_source: string;
+        visits: number;
+        signups: number;
+        orders: number;
+      }>(
+        `SELECT
+           utm_source,
+           COUNT(*) FILTER (WHERE event_type = 'visit')::int AS visits,
+           COUNT(*) FILTER (WHERE event_type = 'signup')::int AS signups,
+           COUNT(*) FILTER (WHERE event_type = 'order')::int AS orders
+         FROM _msb_analytics_events
+         GROUP BY utm_source
+         ORDER BY visits DESC, signups DESC`
+      );
+      const recentRes = await db.query<{
+        id: string;
+        event_type: string;
+        utm_source: string;
+        utm_medium: string;
+        utm_campaign: string;
+        path: string;
+        created_at: string;
+      }>(
+        `SELECT id, event_type, utm_source, utm_medium, utm_campaign, path, created_at
+         FROM _msb_analytics_events
+         ORDER BY created_at DESC
+         LIMIT 30`
+      );
+      const totals = bySourceRes.rows.reduce(
+        (acc, r) => ({
+          visits: acc.visits + Number(r.visits),
+          signups: acc.signups + Number(r.signups),
+          orders: acc.orders + Number(r.orders),
+        }),
+        { visits: 0, signups: 0, orders: 0 }
+      );
+      return reply.send({
+        totals,
+        sources: bySourceRes.rows.map((r) => ({
+          source: r.utm_source,
+          visits: Number(r.visits),
+          signups: Number(r.signups),
+          orders: Number(r.orders),
+          conversionPct: r.visits > 0 ? Math.round((Number(r.signups) / Number(r.visits)) * 100) : 0,
+        })),
+        recent: recentRes.rows,
+      });
+    }
+  );
 }

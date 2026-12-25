@@ -208,6 +208,17 @@ CREATE TABLE IF NOT EXISTS _msb_backups (
   snapshot JSONB NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS _msb_analytics_events (
+  id UUID PRIMARY KEY,
+  event_type TEXT NOT NULL,
+  utm_source TEXT NOT NULL DEFAULT 'direct',
+  utm_medium TEXT NOT NULL DEFAULT '',
+  utm_campaign TEXT NOT NULL DEFAULT '',
+  path TEXT NOT NULL DEFAULT '/',
+  referrer TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 const ALTER_UPGRADE_SQL = `
