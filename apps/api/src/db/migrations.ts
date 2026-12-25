@@ -33,6 +33,12 @@ CREATE TABLE IF NOT EXISTS _msb_tables (
   UNIQUE (project_id, name)
 );
 
+CREATE TABLE IF NOT EXISTS _msb_project_templates (
+  project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  template TEXT NOT NULL,
+  PRIMARY KEY (project_id, template)
+);
+
 CREATE TABLE IF NOT EXISTS _msb_buckets (
   id UUID PRIMARY KEY,
   project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
@@ -166,6 +172,14 @@ CREATE TABLE IF NOT EXISTS _msb_realtime_messages (
 CREATE INDEX IF NOT EXISTS idx_msb_realtime_channel
   ON _msb_realtime_messages (project_id, channel, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS _msb_private_room_members (
+  project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  room_id UUID NOT NULL,
+  user_id UUID NOT NULL REFERENCES _msb_users(id) ON DELETE CASCADE,
+  PRIMARY KEY (project_id, room_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_msb_private_room_members_user ON _msb_private_room_members (user_id);
+
 CREATE TABLE IF NOT EXISTS _msb_developers (
   id UUID PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
@@ -184,9 +198,20 @@ CREATE TABLE IF NOT EXISTS _msb_storage_blobs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (project_id, bucket_name, object_path)
 );
+
+CREATE TABLE IF NOT EXISTS _msb_backups (
+  id UUID PRIMARY KEY,
+  project_id UUID NOT NULL REFERENCES _msb_projects(id) ON DELETE CASCADE,
+  label TEXT NOT NULL DEFAULT 'Manual snapshot',
+  source TEXT NOT NULL DEFAULT 'manual',
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  snapshot JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 const ALTER_UPGRADE_SQL = `
+ALTER TABLE _msb_objects ADD COLUMN IF NOT EXISTS owner_id UUID;
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS plan_tier TEXT NOT NULL DEFAULT 'free';
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS never_pauses BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE _msb_projects ADD COLUMN IF NOT EXISTS single_device_auth BOOLEAN NOT NULL DEFAULT FALSE;

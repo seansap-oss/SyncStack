@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { DbClient } from '../db/client.js';
+import { sendResendEmail } from '../utils/email.js';
 
 interface SettingsRow {
   id: number;
@@ -354,7 +355,14 @@ export function registerStoreRoutes(
       return reply.code(404).send({ error: 'Order not found' });
     }
 
-    return reply.send({ receipt: formatReceipt(updated.rows[0], settings.support_email) });
+    const receipt = formatReceipt(updated.rows[0], settings.support_email);
+    await sendResendEmail(process.env.RESEND_API_KEY, {
+      to: updated.rows[0].customer_email,
+      subject: `Payment Receipt — ${receipt.orderNumber} (${receipt.brandName})`,
+      text: `Hi ${receipt.customerName},\n\nWe received your payment reference (${parsed.data.paymentReference}) for order ${receipt.orderNumber}.\nTotal: ${receipt.currency} ${receipt.totalAmount}\nStatus: Pending Verification\n\nThank you,\n${receipt.brandName}`,
+    });
+
+    return reply.send({ receipt });
   });
 
   // Backward-compatible verify-payment alias
@@ -374,7 +382,14 @@ export function registerStoreRoutes(
     if (!updated.rows[0]) {
       return reply.code(404).send({ error: 'Order not found' });
     }
-    return reply.send({ receipt: formatReceipt(updated.rows[0], settings.support_email) });
+    const receipt = formatReceipt(updated.rows[0], settings.support_email);
+    await sendResendEmail(process.env.RESEND_API_KEY, {
+      to: updated.rows[0].customer_email,
+      subject: `Payment Receipt — ${receipt.orderNumber} (${receipt.brandName})`,
+      text: `Hi ${receipt.customerName},\n\nWe received your payment reference (${body.paymentReference ?? receipt.orderNumber}) for order ${receipt.orderNumber}.\nTotal: ${receipt.currency} ${receipt.totalAmount}\nStatus: Paid\n\nThank you,\n${receipt.brandName}`,
+    });
+
+    return reply.send({ receipt });
   });
 
   app.get('/v1/store/orders/:id/receipt', async (request, reply) => {

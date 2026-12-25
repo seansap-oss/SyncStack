@@ -1,7 +1,11 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { sql as sqlLang, PostgreSQL } from '@codemirror/lang-sql';
+
+const CodeMirror = dynamic(() => import('@uiw/react-codemirror'), { ssr: false });
 import {
   Archive,
   BookOpen,
@@ -218,6 +222,9 @@ export default function DeveloperDashboardPage() {
 
   // Backups
   const [backupLoading, setBackupLoading] = useState(false);
+  const [backupsList, setBackupsList] = useState<
+    Array<{ id: string; label: string; source: string; size_bytes: number; created_at: string }>
+  >([]);
 
   // SQL Editor
   const [sqlTitle, setSqlTitle] = useState('Query 1');
@@ -416,6 +423,10 @@ export default function DeveloperDashboardPage() {
       apiFetch<{ policies: typeof policies }>('/v1/policies', { apiKey: p.serviceKey })
         .then((pr) => setPolicies(pr.policies ?? []))
         .catch(() => setPolicies([]));
+
+      devFetch<{ backups: typeof backupsList }>(`/v1/dev/projects/${p.id}/backups`)
+        .then((br) => setBackupsList(br.backups ?? []))
+        .catch(() => setBackupsList([]));
 
       if (tRes.tables.length > 0 && selectedTable) {
         if (tRes.tables.some((tbl) => tbl.name === selectedTable)) {
@@ -1645,28 +1656,36 @@ export default function DeveloperDashboardPage() {
                       </div>
                     </div>
 
-                    {/* Line-Numbered Editor */}
-                    <div className={`flex border-b ${t.border} ${t.subcard}`}>
-                      <div className={`select-none border-r px-3 py-3 text-right font-mono text-xs leading-6 ${t.border} ${t.muted}`}>
-                        {sqlLineNumbers.map((n) => (
-                          <div key={n}>{n}</div>
-                        ))}
-                      </div>
-                      <textarea
-                        rows={10}
+                    {/* Syntax-Highlighted SQL Editor with Table/Column Autocomplete */}
+                    <div
+                      className={`border-b ${t.border}`}
+                      onKeyDown={(e) => {
+                        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                          e.preventDefault();
+                          handleRunSql();
+                        }
+                        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                          e.preventDefault();
+                          handleSaveCurrentQuery();
+                        }
+                      }}
+                    >
+                      <CodeMirror
                         value={sqlQuery}
-                        onChange={(e) => setSqlQuery(e.target.value)}
-                        onKeyDown={(e) => {
-                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                            e.preventDefault();
-                            handleRunSql();
-                          }
-                          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-                            e.preventDefault();
-                            handleSaveCurrentQuery();
-                          }
-                        }}
-                        className={`flex-1 resize-none bg-transparent p-3 font-mono text-xs leading-6 focus:outline-none ${t.heading}`}
+                        height="220px"
+                        theme={theme === 'light' ? 'light' : 'dark'}
+                        extensions={[
+                          sqlLang({
+                            dialect: PostgreSQL,
+                            schema: Object.fromEntries(
+                              tables.map((tbl) => [
+                                tbl.name,
+                                ['id', ...(tbl.columns ?? []).map((c) => c.name), 'created_at', 'updated_at'],
+                              ])
+                            ),
+                          }),
+                        ]}
+                        onChange={(val) => setSqlQuery(val)}
                       />
                     </div>
 
@@ -2529,13 +2548,18 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
 
               {/* BACKUPS */}
               {tab === 'backups' && activeProj && (
-                <div className="p-6 space-y-5 max-w-3xl">
-                  <div>
-                    <h1 className={`text-xl font-bold ${t.heading}`}>Backups &amp; Exports</h1>
-                    <p className={`text-xs ${t.muted}`}>
-                      Download a full JSON snapshot of <strong>{activeProj.name}</strong> including
-                      table schemas, rows, access policies, and Edge Functions.
-                    </p>
+                <div className="p-6 space-y-5 max-w-4xl">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h1 className={`text-xl font-bold ${t.heading}`}>Backups &amp; Snapshots</h1>
+                      <p className={`text-xs ${t.muted}`}>
+                        Automated daily backups run at <strong>02:00 UTC</strong> (rolling 7 snapshots
+                        kept per project). You can also save or download a snapshot anytime.
+                      </p>
+                    </div>
+                    <span className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-[11px] font-semibold text-emerald-500">
+                      Daily Auto-Backup Scheduled
+                    </span>
                   </div>
 
                   <div className={`rounded-xl border p-6 space-y-4 ${t.card}`}>
@@ -2549,40 +2573,149 @@ Use @stackwire/js: createClient('${API_BASE}', '${activeProj.anonKey}').`}
                         <div className={`mt-1 text-lg font-bold ${t.heading}`}>{policies.length}</div>
                       </div>
                       <div className={`rounded-lg border p-3 ${t.subcard}`}>
-                        <div className={t.muted}>Edge Functions</div>
-                        <div className={`mt-1 text-lg font-bold ${t.heading}`}>{functionsList.length}</div>
+                        <div className={t.muted}>Saved Snapshots</div>
+                        <div className={`mt-1 text-lg font-bold ${t.heading}`}>{backupsList.length} / 7</div>
                       </div>
                     </div>
 
-                    <button
-                      disabled={backupLoading}
-                      onClick={async () => {
-                        setBackupLoading(true);
-                        try {
-                          const snapshot = await devFetch<Record<string, unknown>>(
-                            `/v1/dev/projects/${activeProj.id}/export`
-                          );
-                          const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
-                            type: 'application/json',
-                          });
-                          const url = URL.createObjectURL(blob);
-                          const a = document.createElement('a');
-                          a.href = url;
-                          a.download = `${activeProj.slug}-backup-${new Date().toISOString().slice(0, 10)}.json`;
-                          a.click();
-                          URL.revokeObjectURL(url);
-                          flashStatus('Backup snapshot downloaded');
-                        } catch (err: any) {
-                          flashStatus(err?.message ?? 'Backup failed');
-                        } finally {
-                          setBackupLoading(false);
-                        }
-                      }}
-                      className="flex items-center gap-2 rounded-lg bg-emerald-500 px-5 py-2.5 text-xs font-bold text-zinc-950 disabled:opacity-50"
-                    >
-                      <Download className="h-4 w-4" />
-                      {backupLoading ? 'Exporting...' : 'Download Full JSON Backup'}
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        disabled={backupLoading}
+                        onClick={async () => {
+                          setBackupLoading(true);
+                          try {
+                            await devFetch(`/v1/dev/projects/${activeProj.id}/backups`, {
+                              method: 'POST',
+                              body: JSON.stringify({}),
+                            });
+                            const br = await devFetch<{ backups: typeof backupsList }>(
+                              `/v1/dev/projects/${activeProj.id}/backups`
+                            );
+                            setBackupsList(br.backups ?? []);
+                            flashStatus('Snapshot saved');
+                          } catch (err: any) {
+                            flashStatus(err?.message ?? 'Snapshot failed');
+                          } finally {
+                            setBackupLoading(false);
+                          }
+                        }}
+                        className="flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-zinc-950 disabled:opacity-50"
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        {backupLoading ? 'Saving...' : 'Create Snapshot Now'}
+                      </button>
+
+                      <button
+                        disabled={backupLoading}
+                        onClick={async () => {
+                          setBackupLoading(true);
+                          try {
+                            const snapshot = await devFetch<Record<string, unknown>>(
+                              `/v1/dev/projects/${activeProj.id}/export`
+                            );
+                            const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+                              type: 'application/json',
+                            });
+                            const url = URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `${activeProj.slug}-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                            a.click();
+                            URL.revokeObjectURL(url);
+                            flashStatus('Backup snapshot downloaded');
+                          } catch (err: any) {
+                            flashStatus(err?.message ?? 'Backup failed');
+                          } finally {
+                            setBackupLoading(false);
+                          }
+                        }}
+                        className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-xs font-semibold ${t.card}`}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download Live JSON
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className={`overflow-x-auto rounded-xl border ${t.card}`}>
+                    <table className="w-full text-left text-xs">
+                      <thead className={`border-b ${t.subcard} ${t.border}`}>
+                        <tr>
+                          <th className={`px-4 py-2.5 ${t.muted}`}>Snapshot</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>Type</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>Size</th>
+                          <th className={`px-3 py-2.5 ${t.muted}`}>Created</th>
+                          <th className={`px-4 py-2.5 text-right ${t.muted}`}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className={`divide-y ${t.border}`}>
+                        {backupsList.map((b) => (
+                          <tr key={b.id} className={t.rowHover}>
+                            <td className="px-4 py-2.5 font-medium">{b.label}</td>
+                            <td className="px-3 py-2.5">
+                              <span
+                                className={`rounded px-2 py-0.5 text-[10px] uppercase font-semibold ${
+                                  b.source === 'scheduled'
+                                    ? 'bg-emerald-500/15 text-emerald-500'
+                                    : `${t.subcard} ${t.muted}`
+                                }`}
+                              >
+                                {b.source}
+                              </span>
+                            </td>
+                            <td className={`px-3 py-2.5 font-mono ${t.muted}`}>
+                              {(b.size_bytes / 1024).toFixed(1)} KB
+                            </td>
+                            <td className={`px-3 py-2.5 ${t.muted}`}>
+                              {new Date(b.created_at).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <div className="flex items-center justify-end gap-3">
+                                <button
+                                  onClick={async () => {
+                                    const data = await devFetch<Record<string, unknown>>(
+                                      `/v1/dev/projects/${activeProj.id}/backups/${b.id}/download`
+                                    );
+                                    const blob = new Blob([JSON.stringify(data, null, 2)], {
+                                      type: 'application/json',
+                                    });
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement('a');
+                                    a.href = url;
+                                    a.download = `${activeProj.slug}-${b.id.slice(0, 8)}.json`;
+                                    a.click();
+                                    URL.revokeObjectURL(url);
+                                  }}
+                                  className="text-emerald-500 hover:underline"
+                                >
+                                  Download
+                                </button>
+                                <button
+                                  onClick={async () => {
+                                    if (!window.confirm(`Delete snapshot "${b.label}"?`)) return;
+                                    await devFetch(`/v1/dev/projects/${activeProj.id}/backups/${b.id}`, {
+                                      method: 'DELETE',
+                                    });
+                                    setBackupsList((prev) => prev.filter((x) => x.id !== b.id));
+                                  }}
+                                  className={`hover:text-rose-400 ${t.muted}`}
+                                >
+                                  <Trash2 className="inline h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                        {backupsList.length === 0 && (
+                          <tr>
+                            <td colSpan={5} className={`px-4 py-8 text-center ${t.muted}`}>
+                              No snapshots saved yet. Click &ldquo;Create Snapshot Now&rdquo; to save
+                              your first backup.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               )}

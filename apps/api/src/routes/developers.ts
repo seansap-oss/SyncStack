@@ -6,6 +6,7 @@ import type { DbClient } from '../db/client.js';
 import type { ProjectRecord } from '../types.js';
 import { generateApiKey, hashPassword, signToken, verifyPassword, verifyToken } from '../utils/crypto.js';
 import { projectSchemaName, quoteIdent } from '../utils/identifiers.js';
+import { saveProjectBackupSnapshot } from './backups.js';
 
 interface DevRow {
   id: string;
@@ -534,5 +535,73 @@ export function registerDeveloperRoutes(
       functions: functionsRes.rows,
       data,
     });
+  });
+
+  app.get('/v1/dev/projects/:id/backups', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id } = request.params as { id: string };
+    const own = await db.query(
+      `SELECT id FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!own.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    const res = await db.query(
+      `SELECT id, label, source, size_bytes, created_at
+       FROM _msb_backups
+       WHERE project_id = $1
+       ORDER BY created_at DESC`,
+      [id]
+    );
+    return reply.send({ backups: res.rows });
+  });
+
+  app.post('/v1/dev/projects/:id/backups', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id } = request.params as { id: string };
+    const own = await db.query(
+      `SELECT id FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!own.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    const body = (request.body ?? {}) as { label?: string };
+    const label = (body.label?.trim() || `Manual snapshot (${new Date().toISOString().slice(0, 16).replace('T', ' ')})`).slice(0, 80);
+    const saved = await saveProjectBackupSnapshot(db, id, label, 'manual');
+    return reply.code(201).send({ backup: saved });
+  });
+
+  app.get('/v1/dev/projects/:id/backups/:backupId/download', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id, backupId } = request.params as { id: string; backupId: string };
+    const own = await db.query(
+      `SELECT id FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!own.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    const res = await db.query<{ snapshot: unknown }>(
+      `SELECT snapshot FROM _msb_backups WHERE id = $1 AND project_id = $2 LIMIT 1`,
+      [backupId, id]
+    );
+    if (!res.rows[0]) return reply.code(404).send({ error: 'Backup not found' });
+    return reply.send(res.rows[0].snapshot);
+  });
+
+  app.delete('/v1/dev/projects/:id/backups/:backupId', async (request, reply) => {
+    const dev = await requireDevJwt(request, reply);
+    if (!dev) return;
+    const { id, backupId } = request.params as { id: string; backupId: string };
+    const own = await db.query(
+      `SELECT id FROM _msb_projects WHERE id = $1 AND developer_id = $2 LIMIT 1`,
+      [id, dev.id]
+    );
+    if (!own.rows[0]) return reply.code(404).send({ error: 'Project not found' });
+
+    await db.query(`DELETE FROM _msb_backups WHERE id = $1 AND project_id = $2`, [backupId, id]);
+    return reply.send({ deleted: backupId });
   });
 }
